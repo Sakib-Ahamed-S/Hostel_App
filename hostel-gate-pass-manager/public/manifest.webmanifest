@@ -1,0 +1,9 @@
+{
+  "name": "My Poshtell - Hostel Gate Pass Manager",
+  "short_name": "My Poshtell",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f5f6fb",
+  "theme_color": "#f5f6fb",
+  "icons": []
+}
