@@ -98,7 +98,10 @@ export const PassDetail = ({ pass, onBack, onUpdate }: Props) => {
                             <div style={{ fontSize: 19, fontWeight: 600 }}>{timeOnly(pass.outAt)}</div>
                         </div>
                     </div>
-                    {pass.reason && <p style={{ ...S.muted, marginTop: 16, marginBottom: 0 }}>Reason: {pass.reason}</p>}
+                    {pass.destination && (
+                        <p style={{ ...S.muted, marginTop: 16, marginBottom: 0 }}>Destination: {pass.destination}</p>
+                    )}
+                    {pass.reason && <p style={{ ...S.muted, marginTop: pass.destination ? 4 : 16, marginBottom: 0 }}>Reason: {pass.reason}</p>}
                 </section>
 
                 <section style={{ ...S.card, borderRadius: 24 }}>

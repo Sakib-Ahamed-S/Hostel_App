@@ -1,23 +1,60 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { GatePass, Student } from './types';
-import { errorMessage, loadPasses, loadSavedStudent, savePass, saveStudent } from './store';
-import { S } from './theme';
+import { Complaint, GatePass, Student, VisitorPass } from './types';
+import {
+    errorMessage,
+    loadComplaints,
+    loadPasses,
+    loadSessionStudentId,
+    loadStudents,
+    loadVisitorPasses,
+    saveComplaint,
+    savePass,
+    saveSessionStudentId,
+    saveStudentRecord,
+    saveVisitorPass,
+    seedDemoDataIfNeeded,
+} from './store';
+import { C, S } from './theme';
 import { SignIn } from './components/SignIn';
+import { AdminLogin } from './components/AdminLogin';
+import { AdminPanel } from './components/AdminPanel';
 import { Home } from './components/Home';
-import { Requests } from './components/Requests';
+import { Requests, RequestsTab } from './components/Requests';
 import { NewRequest } from './components/NewRequest';
+import { NewComplaint } from './components/NewComplaint';
+import { VisitorPassForm } from './components/VisitorPassForm';
 import { PassDetail } from './components/PassDetail';
 import { Profile } from './components/Profile';
+import { Payments } from './components/Payments';
+import { Laundry } from './components/Laundry';
+import { Legal } from './components/Legal';
+import { Settings } from './components/Settings';
+import { MessMenu } from './components/MessMenu';
 import { BottomNav, NavId } from './components/BottomNav';
-import { C } from './theme';
 
-type Screen = { name: 'tab' } | { name: 'new' } | { name: 'detail'; id: string };
+type Screen =
+    | { name: 'tab' }
+    | { name: 'new' }
+    | { name: 'newComplaint' }
+    | { name: 'newVisitor' }
+    | { name: 'detail'; id: string }
+    | { name: 'laundry' }
+    | { name: 'settings' }
+    | { name: 'legal' }
+    | { name: 'messMenu' };
+
+type AuthView = 'signIn' | 'adminLogin' | 'admin';
 
 const App = () => {
-    const [student, setStudent] = useState<Student | null>(() => loadSavedStudent());
+    const [student, setStudent] = useState<Student | null>(null);
+    const [authView, setAuthView] = useState<AuthView>('signIn');
+    const [bootstrapped, setBootstrapped] = useState(false);
     const [nav, setNav] = useState<NavId>('home');
     const [screen, setScreen] = useState<Screen>({ name: 'tab' });
+    const [requestsTab, setRequestsTab] = useState<RequestsTab>('gatepass');
     const [passes, setPasses] = useState<GatePass[]>([]);
+    const [complaints, setComplaints] = useState<Complaint[]>([]);
+    const [visitorPasses, setVisitorPasses] = useState<VisitorPass[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
@@ -25,7 +62,10 @@ const App = () => {
         setLoading(true);
         setError('');
         try {
-            setPasses(await loadPasses());
+            const [p, c, v] = await Promise.all([loadPasses(), loadComplaints(), loadVisitorPasses()]);
+            setPasses(p);
+            setComplaints(c);
+            setVisitorPasses(v);
         } catch (e) {
             setError(errorMessage(e));
         } finally {
@@ -34,27 +74,59 @@ const App = () => {
     }, []);
 
     useEffect(() => {
-        refresh();
+        (async () => {
+            await seedDemoDataIfNeeded();
+            const sessionId = loadSessionStudentId();
+            if (sessionId) {
+                try {
+                    const students = await loadStudents();
+                    const found = students.find((s) => s.id === sessionId);
+                    if (found) setStudent(found);
+                } catch {
+                    /* ignore: the student will sign in again */
+                }
+            }
+            setBootstrapped(true);
+            await refresh();
+        })();
     }, [refresh]);
 
-    const upsert = (p: GatePass) =>
+    const upsertPass = (p: GatePass) =>
         setPasses((prev) => [p, ...prev.filter((x) => x.id !== p.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+    const upsertComplaint = (c: Complaint) =>
+        setComplaints((prev) => [c, ...prev.filter((x) => x.id !== c.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+    const upsertVisitor = (v: VisitorPass) =>
+        setVisitorPasses((prev) => [v, ...prev.filter((x) => x.id !== v.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
 
-    const persist = async (p: GatePass) => {
+    const persistPass = async (p: GatePass) => {
         await savePass(p);
-        upsert(p);
+        upsertPass(p);
+    };
+    const persistComplaint = async (c: Complaint) => {
+        await saveComplaint(c);
+        upsertComplaint(c);
+    };
+    const persistVisitor = async (v: VisitorPass) => {
+        await saveVisitorPass(v);
+        upsertVisitor(v);
     };
 
     const signIn = (s: Student) => {
-        saveStudent(s);
+        saveSessionStudentId(s.id);
         setStudent(s);
         setNav('home');
         setScreen({ name: 'tab' });
     };
 
     const signOut = () => {
-        saveStudent(null);
+        saveSessionStudentId(null);
         setStudent(null);
+        setAuthView('signIn');
+    };
+
+    const updateStudent = async (s: Student) => {
+        await saveStudentRecord(s);
+        setStudent(s);
     };
 
     const goTab = (n: NavId) => {
@@ -62,54 +134,148 @@ const App = () => {
         setScreen({ name: 'tab' });
     };
 
+    const goRequestsTab = (t: RequestsTab) => {
+        setRequestsTab(t);
+        setNav('book');
+        setScreen({ name: 'tab' });
+    };
+
+    if (!bootstrapped) {
+        return (
+            <div style={S.shell}>
+                <div style={S.phone}>
+                    <p style={{ ...S.muted, padding: 24 }}>Loading...</p>
+                </div>
+            </div>
+        );
+    }
+
+    if (authView === 'admin') {
+        return (
+            <div style={S.shell}>
+                <div style={S.phone}>
+                    <AdminPanel onBack={() => setAuthView('signIn')} onSignOut={() => setAuthView('signIn')} />
+                </div>
+            </div>
+        );
+    }
+
     if (!student) {
         return (
             <div style={S.shell}>
                 <div style={S.phone}>
-                    <SignIn onSignIn={signIn} />
+                    {authView === 'adminLogin' ? (
+                        <AdminLogin onBack={() => setAuthView('signIn')} onSuccess={() => setAuthView('admin')} />
+                    ) : (
+                        <SignIn onSignIn={signIn} onAdmin={() => setAuthView('adminLogin')} />
+                    )}
                 </div>
             </div>
         );
     }
 
     const mine = passes.filter((p) => p.studentId === student.id);
+    const myComplaints = complaints.filter((c) => c.studentId === student.id);
+    const myVisitors = visitorPasses.filter((v) => v.studentId === student.id);
     const detail = screen.name === 'detail' ? mine.find((p) => p.id === screen.id) : undefined;
 
     let body: React.ReactNode;
     if (loading) {
-        body = <p style={{ ...S.muted, padding: 24 }}>Loading your passes...</p>;
+        body = <p style={{ ...S.muted, padding: 24 }}>Loading your requests...</p>;
     } else if (screen.name === 'new') {
         body = (
             <NewRequest
                 student={student}
                 onBack={() => setScreen({ name: 'tab' })}
                 onSubmit={async (p) => {
-                    await persist(p);
+                    await persistPass(p);
+                    setRequestsTab('gatepass');
                     setNav('book');
                     setScreen({ name: 'detail', id: p.id });
                 }}
             />
         );
-    } else if (screen.name === 'detail' && detail) {
-        body = <PassDetail pass={detail} onBack={() => setScreen({ name: 'tab' })} onUpdate={persist} />;
-    } else if (nav === 'home') {
-        body = <Home student={student} passes={mine} onGatePass={() => goTab('book')} />;
-    } else if (nav === 'book') {
-        body = <Requests passes={mine} onOpen={(p) => setScreen({ name: 'detail', id: p.id })} onNew={() => setScreen({ name: 'new' })} />;
-    } else if (nav === 'payments') {
+    } else if (screen.name === 'newComplaint') {
         body = (
-            <div style={S.scroll}>
-                <div style={{ padding: '20px 16px 0' }}>
-                    <h1 style={S.h1}>Payments</h1>
-                </div>
-                <div style={{ ...S.pad, marginTop: 16 }}>
-                    <div style={{ ...S.card, textAlign: 'center', color: C.muted, padding: 28 }}>No payments due right now.</div>
-                </div>
-            </div>
+            <NewComplaint
+                student={student}
+                onBack={() => setScreen({ name: 'tab' })}
+                onSubmit={async (c) => {
+                    await persistComplaint(c);
+                    setRequestsTab('complaints');
+                    setNav('book');
+                    setScreen({ name: 'tab' });
+                }}
+            />
         );
+    } else if (screen.name === 'newVisitor') {
+        body = (
+            <VisitorPassForm
+                student={student}
+                onBack={() => setScreen({ name: 'tab' })}
+                onSubmit={async (v) => {
+                    await persistVisitor(v);
+                    setRequestsTab('visitors');
+                    setNav('book');
+                    setScreen({ name: 'tab' });
+                }}
+            />
+        );
+    } else if (screen.name === 'detail' && detail) {
+        body = <PassDetail pass={detail} onBack={() => setScreen({ name: 'tab' })} onUpdate={persistPass} />;
+    } else if (screen.name === 'laundry') {
+        body = <Laundry student={student} onBack={() => setScreen({ name: 'tab' })} />;
+    } else if (screen.name === 'legal') {
+        body = <Legal onBack={() => setScreen({ name: 'tab' })} />;
+    } else if (screen.name === 'settings') {
+        body = <Settings student={student} onBack={() => setScreen({ name: 'tab' })} onUpdateStudent={updateStudent} />;
+    } else if (screen.name === 'messMenu') {
+        body = <MessMenu onBack={() => setScreen({ name: 'tab' })} initialDayIndex={new Date().getDay()} />;
+    } else if (nav === 'home') {
+        body = (
+            <Home
+                student={student}
+                passes={mine}
+                onGatePass={() => goRequestsTab('gatepass')}
+                onComplaint={() => goRequestsTab('complaints')}
+                onVisitor={() => goRequestsTab('visitors')}
+                onLaundry={() => setScreen({ name: 'laundry' })}
+                onViewMenu={() => setScreen({ name: 'messMenu' })}
+            />
+        );
+    } else if (nav === 'book') {
+        body = (
+            <Requests
+                key={requestsTab}
+                initialTab={requestsTab}
+                passes={mine}
+                complaints={myComplaints}
+                visitorPasses={myVisitors}
+                onOpenGatePass={(p) => setScreen({ name: 'detail', id: p.id })}
+                onNewGatePass={() => setScreen({ name: 'new' })}
+                onNewComplaint={() => setScreen({ name: 'newComplaint' })}
+                onNewVisitor={() => setScreen({ name: 'newVisitor' })}
+                onAdvanceComplaint={persistComplaint}
+                onAdvanceVisitor={persistVisitor}
+            />
+        );
+    } else if (nav === 'payments') {
+        body = <Payments student={student} />;
     } else {
-        body = <Profile student={student} onSignOut={signOut} />;
+        body = (
+            <Profile
+                student={student}
+                onSignOut={signOut}
+                onUpdateStudent={updateStudent}
+                onOpenPayments={() => goTab('payments')}
+                onOpenLaundry={() => setScreen({ name: 'laundry' })}
+                onOpenSettings={() => setScreen({ name: 'settings' })}
+                onOpenLegal={() => setScreen({ name: 'legal' })}
+            />
+        );
     }
+
+    const showNav = screen.name === 'tab';
 
     return (
         <div style={S.shell}>
@@ -123,7 +289,7 @@ const App = () => {
                     </div>
                 )}
                 {body}
-                {screen.name === 'tab' && <BottomNav active={nav} onChange={goTab} />}
+                {showNav && <BottomNav active={nav} onChange={goTab} />}
             </div>
         </div>
     );

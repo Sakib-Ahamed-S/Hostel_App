@@ -1,13 +1,18 @@
 import React from 'react';
 import { GatePass, Student } from '../types';
-import { C, S } from '../theme';
-import { IconBell, IconBuilding, IconBed, IconDoor, IconMegaphone, IconUser, IconUsers, IconUtensils, IconWash, IconWrench } from './Icons';
+import { C, S, formatBed, formatTower } from '../theme';
+import { IconBed, IconBell, IconBowl, IconBuilding, IconCookie, IconDoor, IconFriedEgg, IconMegaphone, IconUser, IconUsers, IconWash, IconWrap, IconWrench } from './Icons';
 import { Logo } from './Logo';
+import { MENU } from './MessMenu';
 
 type Props = {
     student: Student;
     passes: GatePass[];
     onGatePass: () => void;
+    onComplaint: () => void;
+    onVisitor: () => void;
+    onLaundry: () => void;
+    onViewMenu: () => void;
 };
 
 const Tile = ({ icon, title, sub, onClick }: { icon: React.ReactNode; title: string; sub: string; onClick?: () => void }) => (
@@ -29,9 +34,16 @@ const RoomBox = ({ icon, label, value }: { icon: React.ReactNode; label: string;
     </div>
 );
 
-export const Home = ({ student, passes, onGatePass }: Props) => {
+const MEAL_VISUALS: Record<string, { bg: string; fg: string; icon: (color: string) => React.ReactNode }> = {
+    Breakfast: { bg: '#e3f1ff', fg: '#2f6fb0', icon: (c) => <IconFriedEgg size={24} color={c} /> },
+    Lunch: { bg: '#f3e8fb', fg: '#8b5fc9', icon: (c) => <IconWrap size={24} color={c} /> },
+    Dinner: { bg: '#dff5f3', fg: '#1b8f82', icon: (c) => <IconBowl size={24} color={c} /> },
+};
+
+export const Home = ({ student, passes, onGatePass, onComplaint, onVisitor, onLaundry, onViewMenu }: Props) => {
     const open = passes.filter((p) => p.status === 'Approved' && !p.checkedInAt).length;
     const today = new Date().toLocaleDateString('en-IN', { weekday: 'long' });
+    const todayMenu = MENU[new Date().getDay()];
     return (
         <div style={S.scroll}>
             <div style={{ background: C.peach, padding: '20px 20px 26px', borderRadius: '0 0 36px 36px', position: 'relative' }}>
@@ -46,8 +58,8 @@ export const Home = ({ student, passes, onGatePass }: Props) => {
                 <div style={{ marginTop: 28, fontSize: 22, color: C.muted }}>Hi,</div>
                 <div style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.2, wordBreak: 'break-word' }}>{student.name}</div>
                 <div style={{ marginTop: 6, color: C.muted, fontSize: 15 }}>
-                    {student.tower} &nbsp;&bull;&nbsp; Room {student.room}
-                    {student.bed ? <> &nbsp;&bull;&nbsp; {student.bed}</> : null}
+                    {formatTower(student.tower)} &nbsp;&bull;&nbsp; Room {student.room}
+                    {student.bed ? <> &nbsp;&bull;&nbsp; {formatBed(student.bed)}</> : null}
                 </div>
             </div>
 
@@ -71,10 +83,10 @@ export const Home = ({ student, passes, onGatePass }: Props) => {
 
                 <h2 style={{ ...S.h2, marginTop: 24, fontSize: 24 }}>Quick actions</h2>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-                    <Tile icon={<IconWrench size={34} color={C.orange} />} title="Complaint" sub="Lodge an issue or request" />
+                    <Tile icon={<IconWrench size={34} color={C.orange} />} title="Complaint" sub="Lodge an issue or request" onClick={onComplaint} />
                     <Tile icon={<IconDoor size={34} color={C.orange} />} title="Gate pass" sub="Request an exit pass" onClick={onGatePass} />
-                    <Tile icon={<IconUsers size={34} color={C.green} />} title="Visitor" sub="Request a visitor pass" />
-                    <Tile icon={<IconWash size={34} color={C.orange} />} title="Laundry" sub="View quota and usage" />
+                    <Tile icon={<IconUsers size={34} color={C.green} />} title="Visitor" sub="Request a visitor pass" onClick={onVisitor} />
+                    <Tile icon={<IconWash size={34} color={C.orange} />} title="Laundry" sub="View quota and usage" onClick={onLaundry} />
                 </div>
 
                 <section style={{ ...S.card, marginTop: 22, background: C.orangeTint, borderColor: C.orangeSoft, borderRadius: 24 }}>
@@ -82,31 +94,43 @@ export const Home = ({ student, passes, onGatePass }: Props) => {
                         <h2 style={{ ...S.h2, margin: 0, fontSize: 24 }}>My room</h2>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
-                        <RoomBox icon={<IconBuilding size={24} color={C.orange} />} label="TOWER" value={student.tower} />
+                        <RoomBox icon={<IconBuilding size={24} color={C.orange} />} label="TOWER" value={formatTower(student.tower)} />
                         <RoomBox icon={<IconDoor size={24} color={C.orange} />} label="ROOM NO." value={`Room ${student.room}`} />
-                        <RoomBox icon={<IconBed size={24} color={C.orange} />} label="BED NO." value={student.bed} />
+                        <RoomBox icon={<IconBed size={24} color={C.orange} />} label="BED NO." value={formatBed(student.bed)} />
                     </div>
                 </section>
 
-                <section style={{ ...S.card, marginTop: 18, background: '#fffaf0', borderColor: '#f4e6c3', borderRadius: 24, padding: 0 }}>
-                    <div style={{ padding: 16, display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid #f4e6c3' }}>
-                        <IconUtensils size={26} />
-                        <h2 style={{ ...S.h2, margin: 0, fontSize: 22, flex: 1 }}>Today's mess</h2>
-                        <span style={{ background: '#fdeccd', color: '#8a5300', fontWeight: 600, fontSize: 14, padding: '4px 14px', borderRadius: 999 }}>{today}</span>
+                <section style={{ ...S.card, marginTop: 18, background: '#fffaf0', borderColor: '#f4e6c3', borderRadius: 24, padding: 0, overflow: 'hidden' }}>
+                    <div style={{ padding: '16px 16px 14px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <IconCookie size={24} />
+                        <h2 style={{ ...S.h2, margin: 0, fontSize: 19, flex: 1 }}>Today's Mess</h2>
+                        <span style={{ background: '#fdeccd', color: '#8a5300', fontWeight: 600, fontSize: 13, padding: '5px 12px', borderRadius: 999 }}>{today}</span>
+                        <button
+                            onClick={onViewMenu}
+                            style={{ background: 'none', border: 'none', color: C.orange, fontWeight: 700, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit', padding: 0 }}
+                        >
+                            View Menu
+                        </button>
                     </div>
-                    {[
-                        { m: 'Breakfast', t: '7:00 AM - 9:00 AM', d: 'Rava idli, veg sagu, lemon rice with chutney' },
-                        { m: 'Lunch', t: '12:30 PM - 2:30 PM', d: 'Bhindi mor kuzhambu, masala dal, chapati' },
-                        { m: 'Dinner', t: '7:00 PM - 9:00 PM', d: 'Salad, idli with sambar, thakkali kurma, chapati' },
-                    ].map((x, i) => (
-                        <div key={x.m} style={{ padding: 16, borderBottom: i < 2 ? '1px solid #f4e6c3' : 'none' }}>
-                            <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
-                                <b style={{ fontSize: 18 }}>{x.m}</b>
-                                <span style={S.muted}>{x.t}</span>
+                    {todayMenu.meals.map((meal, i) => {
+                        const vis = MEAL_VISUALS[meal.name];
+                        return (
+                            <div key={meal.name} style={{ display: 'flex', gap: 12, alignItems: 'flex-start', padding: '14px 16px', borderTop: i > 0 ? '1px solid #f4e6c3' : 'none' }}>
+                                <div aria-hidden="true" style={{ width: 48, height: 48, borderRadius: 14, background: vis?.bg ?? C.greySoft, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: '0 0 auto' }}>
+                                    {vis?.icon(vis.fg)}
+                                </div>
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                    <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
+                                        <b style={{ fontSize: 16 }}>{meal.name}</b>
+                                        <span style={{ ...S.muted, fontSize: 13 }}>{meal.time}</span>
+                                    </div>
+                                    <div style={{ color: C.muted, fontSize: 13, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                        {meal.items.join(' \u2022 ')}
+                                    </div>
+                                </div>
                             </div>
-                            <div style={{ color: C.muted, fontSize: 14, marginTop: 2 }}>{x.d}</div>
-                        </div>
-                    ))}
+                        );
+                    })}
                 </section>
 
                 <section style={{ ...S.card, marginTop: 18, background: '#faf5ff', borderColor: '#eadcf8', borderRadius: 24 }}>

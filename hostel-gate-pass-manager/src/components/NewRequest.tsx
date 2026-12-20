@@ -9,19 +9,35 @@ type Props = {
     onSubmit: (p: GatePass) => Promise<void>;
 };
 
-const TYPES: PassType[] = ['Day Out Pass', 'Night Out Pass', 'Home Visit', 'Medical'];
+const TYPES: PassType[] = ['Day Out Pass', 'Overnight Pass', 'Vacation Leave Pass', 'Medical Pass', 'Academic Pass', 'Regular Commuter Pass'];
+
+function splitDateTime(local: string): { date: string; time: string } {
+    const [date, time] = local.split('T');
+    return { date: date || '', time: time || '' };
+}
+function joinDateTime(date: string, time: string): string {
+    return date && time ? `${date}T${time}` : '';
+}
 
 export const NewRequest = ({ student, onBack, onSubmit }: Props) => {
     const now = new Date();
     const later = new Date(now.getTime() + 5 * 60 * 60 * 1000);
     const [type, setType] = useState<PassType>('Day Out Pass');
-    const [outAt, setOutAt] = useState(toLocalInput(now));
-    const [returnAt, setReturnAt] = useState(toLocalInput(later));
+    const outInit = splitDateTime(toLocalInput(now));
+    const retInit = splitDateTime(toLocalInput(later));
+    const [outDate, setOutDate] = useState(outInit.date);
+    const [outTime, setOutTime] = useState(outInit.time);
+    const [retDate, setRetDate] = useState(retInit.date);
+    const [retTime, setRetTime] = useState(retInit.time);
+    const [destination, setDestination] = useState('');
     const [reason, setReason] = useState('');
+    const [emergencyContact, setEmergencyContact] = useState(student.emergencyContact || student.phone || '');
     const [err, setErr] = useState('');
     const [busy, setBusy] = useState(false);
 
     const submit = async () => {
+        const outAt = joinDateTime(outDate, outTime);
+        const returnAt = joinDateTime(retDate, retTime);
         if (!outAt || !returnAt) {
             setErr('Please choose both the out and return date and time.');
             return;
@@ -34,6 +50,7 @@ export const NewRequest = ({ student, onBack, onSubmit }: Props) => {
         setBusy(true);
         const stamp = toLocalInput(new Date());
         try {
+            // Warden approval is automatic: the pass is approved as soon as it is created.
             await onSubmit({
                 id: `gp-${Date.now()}`,
                 studentId: student.id,
@@ -41,7 +58,9 @@ export const NewRequest = ({ student, onBack, onSubmit }: Props) => {
                 tower: student.tower,
                 room: student.room,
                 type,
+                destination: destination.trim(),
                 reason: reason.trim(),
+                emergencyContact: emergencyContact.trim(),
                 outAt,
                 returnAt,
                 status: 'Approved',
@@ -60,45 +79,67 @@ export const NewRequest = ({ student, onBack, onSubmit }: Props) => {
                 <button aria-label="Back" onClick={onBack} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 6, color: C.ink }}>
                     <IconBack size={26} />
                 </button>
-                <h1 style={{ ...S.h1, fontSize: 22 }}>New gate pass</h1>
+                <h1 style={{ ...S.h1, fontSize: 22 }}>Apply Gate Pass</h1>
             </div>
             <div style={{ ...S.pad, display: 'grid', gap: 16 }}>
                 <div>
-                    <div style={S.label}>Pass type</div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-                        {TYPES.map((t) => {
-                            const on = t === type;
-                            return (
-                                <button
-                                    key={t}
-                                    onClick={() => setType(t)}
-                                    style={{ border: 'none', borderRadius: 999, padding: '10px 18px', fontSize: 15, fontWeight: 500, fontFamily: 'inherit', cursor: 'pointer', background: on ? C.orangeBtn : C.orangeSoft, color: on ? '#fff' : '#3a2a22' }}
-                                >
-                                    {t}
-                                </button>
-                            );
-                        })}
+                    <label style={S.label} htmlFor="nr-type">
+                        Select leave request for
+                    </label>
+                    <select id="nr-type" style={{ ...S.input, color: C.orange, borderColor: C.orangeBtn, fontWeight: 600 }} value={type} onChange={(e) => setType(e.target.value as PassType)}>
+                        {TYPES.map((t) => (
+                            <option key={t} value={t}>
+                                {t}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+
+                <section style={{ ...S.card, borderColor: C.orangeBtn, borderRadius: 18, display: 'grid', gap: 12 }}>
+                    <div>
+                        <div style={{ fontSize: 12, fontWeight: 700, color: C.muted, letterSpacing: 0.5, marginBottom: 6 }}>OUT DATE &amp; TIME</div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                            <input type="date" style={S.input} value={outDate} onChange={(e) => setOutDate(e.target.value)} />
+                            <input type="time" style={S.input} value={outTime} onChange={(e) => setOutTime(e.target.value)} />
+                        </div>
                     </div>
-                </div>
-                <div>
-                    <label style={S.label} htmlFor="nr-out">Out date and time</label>
-                    <input id="nr-out" type="datetime-local" style={S.input} value={outAt} onChange={(e) => setOutAt(e.target.value)} />
-                </div>
-                <div>
-                    <label style={S.label} htmlFor="nr-ret">Return date and time</label>
-                    <input id="nr-ret" type="datetime-local" style={S.input} value={returnAt} onChange={(e) => setReturnAt(e.target.value)} />
-                </div>
-                <div>
-                    <label style={S.label} htmlFor="nr-reason">Reason (optional)</label>
-                    <textarea id="nr-reason" style={S.textarea} value={reason} onChange={(e) => setReason(e.target.value)} />
-                </div>
+                    <div>
+                        <div style={{ fontSize: 12, fontWeight: 700, color: C.muted, letterSpacing: 0.5, marginBottom: 6 }}>RETURN DATE &amp; TIME</div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                            <input type="date" style={S.input} value={retDate} onChange={(e) => setRetDate(e.target.value)} />
+                            <input type="time" style={S.input} value={retTime} onChange={(e) => setRetTime(e.target.value)} />
+                        </div>
+                    </div>
+                </section>
+
+                <section style={{ ...S.card, borderColor: C.orangeBtn, borderRadius: 18, display: 'grid', gap: 14 }}>
+                    <div>
+                        <label style={S.label} htmlFor="nr-dest">
+                            Destination
+                        </label>
+                        <input id="nr-dest" style={S.input} value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="e.g. Guindy, Chennai" />
+                    </div>
+                    <div>
+                        <label style={S.label} htmlFor="nr-reason">
+                            Reason for leave
+                        </label>
+                        <textarea id="nr-reason" style={S.textarea} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Briefly describe the reason for your request." />
+                    </div>
+                    <div>
+                        <label style={S.label} htmlFor="nr-emg">
+                            Emergency contact
+                        </label>
+                        <input id="nr-emg" style={S.input} value={emergencyContact} onChange={(e) => setEmergencyContact(e.target.value)} inputMode="tel" />
+                    </div>
+                </section>
+
                 {err && (
                     <div role="alert" style={{ padding: '10px 12px', background: C.redSoft, color: C.red, borderRadius: 12, fontSize: 14 }}>
                         {err}
                     </div>
                 )}
                 <button style={{ ...S.btn, opacity: busy ? 0.6 : 1 }} onClick={submit} disabled={busy}>
-                    {busy ? 'Creating pass...' : 'Get gate pass'}
+                    {busy ? 'Submitting...' : 'Submit Request'}
                 </button>
             </div>
         </div>

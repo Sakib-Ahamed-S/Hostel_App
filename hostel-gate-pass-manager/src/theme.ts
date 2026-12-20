@@ -84,3 +84,21 @@ export function timeOnly(s?: string): string {
     const d = new Date(s);
     return isNaN(d.getTime()) ? s : time12(d);
 }
+
+// A tower is stored as free text (an admin might type "2", "Tower 2", or
+// "T2"); always display it the same way, e.g. "T2".
+export function formatTower(t?: string): string {
+    const v = (t || '').trim();
+    if (!v) return '';
+    const m = v.match(/(\d+)/);
+    if (m) return `T${m[1]}`;
+    return /^t/i.test(v) ? v : `T${v}`;
+}
+
+// A bed is stored as free text (an admin might type "D" or "Bed D"); always
+// display it the same way, e.g. "Bed D".
+export function formatBed(b?: string): string {
+    const v = (b || '').trim();
+    if (!v) return '';
+    return /^bed\b/i.test(v) ? v : `Bed ${v}`;
+}

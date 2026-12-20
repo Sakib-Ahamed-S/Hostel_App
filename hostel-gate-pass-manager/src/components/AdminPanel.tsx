@@ -1,0 +1,472 @@
+import React, { useEffect, useState } from 'react';
+import { GatePass, PaymentCategory, PaymentStatus, PaymentTxn, Student } from '../types';
+import { C, S, formatTower } from '../theme';
+import { errorMessage, loadPasses, loadPayments, loadStudents, savePaymentTxn, saveStudentRecord, usernameExists } from '../store';
+import { IconBack, IconCard, IconUser, IconUtensils } from './Icons';
+import { StatusPill } from './Requests';
+
+type Props = { onBack: () => void; onSignOut: () => void };
+type AdminTab = 'passes' | 'students' | 'fees';
+
+const emptyForm = { name: '', tower: '', room: '', bed: '', phone: '', usn: '', course: '', username: '', password: '' };
+const emptyFeeForm = { studentId: '', category: 'Hostel Fee' as PaymentCategory, label: 'Hostel Fee Payment', amount: '', status: 'Confirmed' as PaymentStatus, date: new Date().toISOString().slice(0, 10) };
+
+export const AdminPanel = ({ onBack, onSignOut }: Props) => {
+    const [tab, setTab] = useState<AdminTab>('passes');
+    const [passes, setPasses] = useState<GatePass[]>([]);
+    const [students, setStudents] = useState<Student[]>([]);
+    const [payments, setPayments] = useState<PaymentTxn[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+    const [query, setQuery] = useState('');
+    const [form, setForm] = useState(emptyForm);
+    const [creating, setCreating] = useState(false);
+    const [formErr, setFormErr] = useState('');
+    const [notice, setNotice] = useState('');
+    const [feeForm, setFeeForm] = useState(emptyFeeForm);
+    const [editingFeeId, setEditingFeeId] = useState<string | null>(null);
+    const [feeErr, setFeeErr] = useState('');
+    const [feeNotice, setFeeNotice] = useState('');
+    const [savingFee, setSavingFee] = useState(false);
+
+    const refresh = async () => {
+        setLoading(true);
+        setError('');
+        try {
+            const [p, s, pay] = await Promise.all([loadPasses(), loadStudents(), loadPayments()]);
+            setPasses(p);
+            setStudents(s.sort((a, b) => a.name.localeCompare(b.name)));
+            setPayments(pay);
+        } catch (e) {
+            setError(errorMessage(e));
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        refresh();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    const filteredPasses = passes.filter((p) => {
+        if (!query.trim()) return true;
+        const q = query.trim().toLowerCase();
+        return p.studentName.toLowerCase().includes(q) || p.tower.toLowerCase().includes(q) || p.room.toLowerCase().includes(q);
+    });
+
+    const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
+
+    const createLogin = async () => {
+        setFormErr('');
+        setNotice('');
+        if (!form.name.trim() || !form.tower.trim() || !form.room.trim() || !form.username.trim() || !form.password) {
+            setFormErr('Please fill in name, tower, room, username and password.');
+            return;
+        }
+        if (form.password.length < 4) {
+            setFormErr('Use a password at least 4 characters long.');
+            return;
+        }
+        setCreating(true);
+        try {
+            const taken = await usernameExists(form.username.trim());
+            if (taken) {
+                setFormErr('That username is already in use. Choose another.');
+                setCreating(false);
+                return;
+            }
+            const id = form.username.trim().toLowerCase();
+            const student: Student = {
+                id,
+                username: form.username.trim(),
+                password: form.password,
+                name: form.name.trim(),
+                tower: form.tower.trim(),
+                room: form.room.trim(),
+                bed: form.bed.trim(),
+                phone: form.phone.trim(),
+                usn: form.usn.trim(),
+                course: form.course.trim(),
+                gender: '',
+                bloodGroup: '',
+                dob: '',
+                email: '',
+                aadhaarNumber: '',
+                parentName: '',
+                parentMobile: '',
+                parentEmail: '',
+                localGuardian: '',
+                emergencyContact: '',
+                address: '',
+                agreementStart: '',
+                agreementEnd: '',
+                moveInDate: '',
+                moveOutDate: '',
+                photoDataUrl: '',
+            };
+            await saveStudentRecord(student);
+            setForm(emptyForm);
+            setNotice(`Login created. Share with the student: username "${student.username}".`);
+            await refresh();
+        } catch (e) {
+            setFormErr(e instanceof Error ? e.message : 'Could not create the login.');
+        } finally {
+            setCreating(false);
+        }
+    };
+
+    const resetPassword = async (student: Student) => {
+        const next = window.prompt(`New password for ${student.name || student.username}:`, '');
+        if (!next) return;
+        if (next.length < 4) {
+            window.alert('Use a password at least 4 characters long.');
+            return;
+        }
+        try {
+            await saveStudentRecord({ ...student, password: next });
+            setNotice(`Password updated for ${student.username}.`);
+            await refresh();
+        } catch (e) {
+            window.alert(e instanceof Error ? e.message : 'Could not update the password.');
+        }
+    };
+
+    const addFee = async () => {
+        setFeeErr('');
+        setFeeNotice('');
+        const amount = Number(feeForm.amount);
+        if (!feeForm.studentId) {
+            setFeeErr('Choose which student this fee is for.');
+            return;
+        }
+        if (!feeForm.label.trim() || !amount || amount <= 0) {
+            setFeeErr('Enter a label and an amount greater than zero.');
+            return;
+        }
+        setSavingFee(true);
+        try {
+            const txn: PaymentTxn = {
+                id: editingFeeId || `pay-${Date.now()}`,
+                studentId: feeForm.studentId,
+                category: feeForm.category,
+                label: feeForm.label.trim(),
+                amount,
+                status: feeForm.status,
+                date: feeForm.date,
+            };
+            await savePaymentTxn(txn);
+            const student = students.find((s) => s.id === feeForm.studentId);
+            const verb = editingFeeId ? 'Updated' : 'Added';
+            setFeeNotice(`${verb} ${feeForm.category} of \u20b9${amount.toLocaleString('en-IN')} for ${student?.name || student?.username || 'the student'}.`);
+            setFeeForm({ ...emptyFeeForm, studentId: feeForm.studentId });
+            setEditingFeeId(null);
+            await refresh();
+        } catch (e) {
+            setFeeErr(e instanceof Error ? e.message : 'Could not save this fee.');
+        } finally {
+            setSavingFee(false);
+        }
+    };
+
+    const startEditFee = (t: PaymentTxn) => {
+        setFeeForm({ studentId: t.studentId, category: t.category, label: t.label, amount: String(t.amount), status: t.status, date: t.date });
+        setEditingFeeId(t.id);
+        setFeeErr('');
+        setFeeNotice('');
+    };
+
+    const cancelEditFee = () => {
+        setEditingFeeId(null);
+        setFeeForm({ ...emptyFeeForm, studentId: feeForm.studentId });
+        setFeeErr('');
+        setFeeNotice('');
+    };
+
+    const feeStudentPayments = payments.filter((p) => p.studentId === feeForm.studentId).sort((a, b) => b.date.localeCompare(a.date));
+
+    return (
+        <div style={{ ...S.scroll, paddingBottom: 32 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '18px 16px' }}>
+                <button aria-label="Back" onClick={onBack} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 6, color: C.ink }}>
+                    <IconBack size={26} />
+                </button>
+                <h1 style={{ ...S.h1, fontSize: 22, flex: 1 }}>Hostel admin</h1>
+                <button onClick={onSignOut} style={{ background: 'none', border: 'none', color: C.orange, fontWeight: 600, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit' }}>
+                    Sign out
+                </button>
+            </div>
+
+            <div style={S.pad}>
+                <div style={{ display: 'flex', gap: 10 }}>
+                    {(['passes', 'students', 'fees'] as AdminTab[]).map((t) => (
+                        <button
+                            key={t}
+                            onClick={() => setTab(t)}
+                            style={{ flex: 1, border: 'none', borderRadius: 999, padding: '10px 0', fontSize: 14, fontWeight: 600, fontFamily: 'inherit', cursor: 'pointer', background: tab === t ? C.orangeBtn : C.orangeSoft, color: tab === t ? '#fff' : '#3a2a22' }}
+                        >
+                            {t === 'passes' ? 'Gate passes' : t === 'students' ? 'Student logins' : 'Fees'}
+                        </button>
+                    ))}
+                </div>
+            </div>
+
+            {error && (
+                <div style={{ ...S.pad, marginTop: 12 }}>
+                    <div role="alert" style={{ padding: '10px 12px', background: C.redSoft, color: C.red, borderRadius: 12, fontSize: 14, display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                        <span>{error}</span>
+                        <button onClick={refresh} style={{ border: `1px solid ${C.red}`, background: '#fff', color: C.red, borderRadius: 999, padding: '2px 12px', cursor: 'pointer', fontFamily: 'inherit' }}>
+                            Retry
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            {loading ? (
+                <p style={{ ...S.muted, padding: 24 }}>Loading...</p>
+            ) : tab === 'passes' ? (
+                <div style={{ ...S.pad, marginTop: 16, display: 'grid', gap: 14 }}>
+                    <input style={S.input} placeholder="Search by name, tower or room" value={query} onChange={(e) => setQuery(e.target.value)} />
+                    <div style={{ fontSize: 13, color: C.muted }}>
+                        {filteredPasses.length} of {passes.length} gate passes
+                    </div>
+                    {filteredPasses.length === 0 && <div style={{ ...S.card, textAlign: 'center', color: C.muted, padding: 28 }}>No gate passes match.</div>}
+                    {filteredPasses.map((p) => (
+                        <div key={p.id} style={{ ...S.card, borderRadius: 18 }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
+                                <div>
+                                    <div style={{ fontWeight: 700, fontSize: 16 }}>{p.studentName}</div>
+                                    <div style={{ color: C.muted, fontSize: 13 }}>
+                                        {formatTower(p.tower)} &bull; Room {p.room}
+                                    </div>
+                                </div>
+                                <StatusPill status={p.status} />
+                            </div>
+                            <div style={{ borderTop: `1px solid ${C.line}`, margin: '12px 0' }} />
+                            <div style={{ fontSize: 14, fontWeight: 600 }}>{p.type}</div>
+                            {p.destination && <div style={{ fontSize: 13, color: C.muted, marginTop: 2 }}>To: {p.destination}</div>}
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 10, fontSize: 13 }}>
+                                <div>
+                                    <span style={S.muted}>Out</span>
+                                    <br />
+                                    {p.outAt.replace('T', ' ')}
+                                </div>
+                                <div>
+                                    <span style={S.muted}>Return</span>
+                                    <br />
+                                    {p.returnAt.replace('T', ' ')}
+                                </div>
+                            </div>
+                            {p.checkedOutAt && <div style={{ fontSize: 12, color: C.muted, marginTop: 8 }}>Checked out {p.checkedOutAt.replace('T', ' ')}</div>}
+                            {p.checkedInAt && <div style={{ fontSize: 12, color: C.muted }}>Checked in {p.checkedInAt.replace('T', ' ')}</div>}
+                        </div>
+                    ))}
+                </div>
+            ) : tab === 'students' ? (
+                <div style={{ ...S.pad, marginTop: 16, display: 'grid', gap: 20 }}>
+                    <section style={{ ...S.card, borderRadius: 20 }}>
+                        <h2 style={{ ...S.h2, fontSize: 18 }}>Create a student login</h2>
+                        <div style={{ display: 'grid', gap: 12 }}>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                                <div>
+                                    <label style={S.label}>Full name</label>
+                                    <input style={S.input} value={form.name} onChange={set('name')} />
+                                </div>
+                                <div>
+                                    <label style={S.label}>Phone</label>
+                                    <input style={S.input} value={form.phone} onChange={set('phone')} />
+                                </div>
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+                                <div>
+                                    <label style={S.label}>Tower</label>
+                                    <input style={S.input} value={form.tower} onChange={set('tower')} />
+                                </div>
+                                <div>
+                                    <label style={S.label}>Room</label>
+                                    <input style={S.input} value={form.room} onChange={set('room')} />
+                                </div>
+                                <div>
+                                    <label style={S.label}>Bed</label>
+                                    <input style={S.input} value={form.bed} onChange={set('bed')} />
+                                </div>
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                                <div>
+                                    <label style={S.label}>USN</label>
+                                    <input style={S.input} value={form.usn} onChange={set('usn')} />
+                                </div>
+                                <div>
+                                    <label style={S.label}>Course</label>
+                                    <input style={S.input} value={form.course} onChange={set('course')} />
+                                </div>
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                                <div>
+                                    <label style={S.label}>Username</label>
+                                    <input style={S.input} value={form.username} onChange={set('username')} autoCapitalize="none" />
+                                </div>
+                                <div>
+                                    <label style={S.label}>Password</label>
+                                    <input style={S.input} value={form.password} onChange={set('password')} />
+                                </div>
+                            </div>
+                            {formErr && <div role="alert" style={{ padding: '10px 12px', background: C.redSoft, color: C.red, borderRadius: 12, fontSize: 14 }}>{formErr}</div>}
+                            {notice && <div role="status" style={{ padding: '10px 12px', background: C.greenSoft, color: C.green, borderRadius: 12, fontSize: 14 }}>{notice}</div>}
+                            <button style={{ ...S.btn, opacity: creating ? 0.6 : 1 }} onClick={createLogin} disabled={creating}>
+                                {creating ? 'Creating...' : 'Create login'}
+                            </button>
+                        </div>
+                    </section>
+
+                    <section>
+                        <h2 style={{ ...S.h2, fontSize: 18 }}>Existing logins ({students.length})</h2>
+                        <div style={{ display: 'grid', gap: 10 }}>
+                            {students.map((s) => (
+                                <div key={s.id} style={{ ...S.card, borderRadius: 16, display: 'flex', alignItems: 'center', gap: 12 }}>
+                                    <div aria-hidden="true" style={{ width: 40, height: 40, borderRadius: '50%', background: C.orangeSoft, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: '0 0 auto' }}>
+                                        <IconUser size={20} color="#b4492a" />
+                                    </div>
+                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                        <div style={{ fontWeight: 700 }}>{s.name || s.username}</div>
+                                        <div style={{ color: C.muted, fontSize: 13 }}>
+                                            {formatTower(s.tower)} &bull; Room {s.room} &bull; @{s.username}
+                                        </div>
+                                    </div>
+                                    <button
+                                        onClick={() => resetPassword(s)}
+                                        style={{ border: `1.5px solid ${C.orangeBtn}`, background: '#fff', color: '#c2410c', borderRadius: 999, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', flex: '0 0 auto' }}
+                                    >
+                                        Reset password
+                                    </button>
+                                </div>
+                            ))}
+                            {students.length === 0 && <div style={{ ...S.card, textAlign: 'center', color: C.muted, padding: 28 }}>No student logins yet.</div>}
+                        </div>
+                    </section>
+                </div>
+            ) : (
+                <div style={{ ...S.pad, marginTop: 16, display: 'grid', gap: 20 }}>
+                    <section style={{ ...S.card, borderRadius: 20 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <h2 style={{ ...S.h2, fontSize: 18, margin: 0 }}>{editingFeeId ? 'Edit this fee' : 'Add or update a fee'}</h2>
+                            {editingFeeId && (
+                                <button onClick={cancelEditFee} style={{ background: 'none', border: 'none', color: C.muted, fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>
+                                    Cancel
+                                </button>
+                            )}
+                        </div>
+                        {students.length === 0 ? (
+                            <div style={{ ...S.card, textAlign: 'center', color: C.muted, padding: 20, marginTop: 12 }}>Create a student login first.</div>
+                        ) : (
+                            <div style={{ display: 'grid', gap: 12, marginTop: 12 }}>
+                                <div>
+                                    <label style={S.label}>Student</label>
+                                    <select
+                                        style={S.input}
+                                        value={feeForm.studentId}
+                                        onChange={(e) => setFeeForm({ ...feeForm, studentId: e.target.value })}
+                                    >
+                                        <option value="">Choose a student</option>
+                                        {students.map((s) => (
+                                            <option key={s.id} value={s.id}>
+                                                {s.name || s.username} &middot; {formatTower(s.tower)} Room {s.room}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                                    <div>
+                                        <label style={S.label}>Category</label>
+                                        <select
+                                            style={S.input}
+                                            value={feeForm.category}
+                                            onChange={(e) => {
+                                                const category = e.target.value as PaymentCategory;
+                                                setFeeForm({ ...feeForm, category, label: category === 'Hostel Fee' ? 'Hostel Fee Payment' : 'Mess Fee Payment' });
+                                            }}
+                                        >
+                                            <option value="Hostel Fee">Hostel Fee</option>
+                                            <option value="Mess Fee">Mess Fee</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label style={S.label}>Status</label>
+                                        <select style={S.input} value={feeForm.status} onChange={(e) => setFeeForm({ ...feeForm, status: e.target.value as PaymentStatus })}>
+                                            <option value="Confirmed">Confirmed</option>
+                                            <option value="Pending">Pending</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div>
+                                    <label style={S.label}>Label</label>
+                                    <input style={S.input} value={feeForm.label} onChange={(e) => setFeeForm({ ...feeForm, label: e.target.value })} />
+                                </div>
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                                    <div>
+                                        <label style={S.label}>Amount (&#8377;)</label>
+                                        <input
+                                            type="number"
+                                            min={0}
+                                            style={S.input}
+                                            value={feeForm.amount}
+                                            onChange={(e) => setFeeForm({ ...feeForm, amount: e.target.value })}
+                                        />
+                                    </div>
+                                    <div>
+                                        <label style={S.label}>Date</label>
+                                        <input type="date" style={S.input} value={feeForm.date} onChange={(e) => setFeeForm({ ...feeForm, date: e.target.value })} />
+                                    </div>
+                                </div>
+                                {feeErr && <div role="alert" style={{ padding: '10px 12px', background: C.redSoft, color: C.red, borderRadius: 12, fontSize: 14 }}>{feeErr}</div>}
+                                {feeNotice && <div role="status" style={{ padding: '10px 12px', background: C.greenSoft, color: C.green, borderRadius: 12, fontSize: 14 }}>{feeNotice}</div>}
+                                <button style={{ ...S.btn, opacity: savingFee ? 0.6 : 1 }} onClick={addFee} disabled={savingFee}>
+                                    {savingFee ? 'Saving...' : editingFeeId ? 'Save changes' : 'Add fee'}
+                                </button>
+                            </div>
+                        )}
+                    </section>
+
+                    {feeForm.studentId && (
+                        <section>
+                            <h2 style={{ ...S.h2, fontSize: 18 }}>Payment history for this student</h2>
+                            {feeStudentPayments.length === 0 ? (
+                                <div style={{ ...S.card, textAlign: 'center', color: C.muted, padding: 24 }}>No payments recorded yet.</div>
+                            ) : (
+                                <div style={{ display: 'grid', gap: 10 }}>
+                                    {feeStudentPayments.map((t) => (
+                                        <div key={t.id} style={{ ...S.card, borderRadius: 16, borderColor: editingFeeId === t.id ? C.orangeBtn : C.line }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                                <div
+                                                    aria-hidden="true"
+                                                    style={{ width: 40, height: 40, borderRadius: 12, background: t.category === 'Hostel Fee' ? C.orangeSoft : C.greenSoft, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: '0 0 auto' }}
+                                                >
+                                                    {t.category === 'Hostel Fee' ? <IconCard size={18} color={C.orange} /> : <IconUtensils size={18} color={C.green} />}
+                                                </div>
+                                                <div style={{ flex: 1, minWidth: 0 }}>
+                                                    <div style={{ fontWeight: 700 }}>{t.label}</div>
+                                                    <div style={{ color: C.muted, fontSize: 12 }}>
+                                                        {t.status} &bull; {t.date}
+                                                    </div>
+                                                </div>
+                                                <div style={{ fontWeight: 700 }}>&#8377; {t.amount.toLocaleString('en-IN')}</div>
+                                            </div>
+                                            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
+                                                <button
+                                                    onClick={() => startEditFee(t)}
+                                                    style={{ border: `1.5px solid ${C.orangeBtn}`, background: '#fff', color: '#c2410c', borderRadius: 999, padding: '5px 14px', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}
+                                                >
+                                                    {editingFeeId === t.id ? 'Editing...' : 'Edit'}
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </section>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+};
