@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { C, S } from '../theme';
-import { ADMIN_PASSWORD, ADMIN_USERNAME } from '../store';
+import { errorMessage, verifyAdminLogin } from '../store';
 import { IconBack, IconLock } from './Icons';
 
 type Props = { onBack: () => void; onSuccess: () => void };
@@ -9,12 +9,26 @@ export const AdminLogin = ({ onBack, onSuccess }: Props) => {
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
     const [err, setErr] = useState('');
+    const [busy, setBusy] = useState(false);
 
-    const go = () => {
-        if (username.trim() === ADMIN_USERNAME && password === ADMIN_PASSWORD) {
-            onSuccess();
-        } else {
+    const go = async () => {
+        if (!username.trim() || !password) {
             setErr('Incorrect admin username or password.');
+            return;
+        }
+        setErr('');
+        setBusy(true);
+        try {
+            const ok = await verifyAdminLogin(username.trim(), password);
+            if (ok) {
+                onSuccess();
+            } else {
+                setErr('Incorrect admin username or password.');
+                setBusy(false);
+            }
+        } catch (e) {
+            setErr(errorMessage(e));
+            setBusy(false);
         }
     };
 
@@ -56,8 +70,8 @@ export const AdminLogin = ({ onBack, onSuccess }: Props) => {
                         {err}
                     </div>
                 )}
-                <button style={S.btn} onClick={go}>
-                    Sign in as admin
+                <button style={{ ...S.btn, opacity: busy ? 0.6 : 1 }} onClick={go} disabled={busy}>
+                    {busy ? 'Signing in...' : 'Sign in as admin'}
                 </button>
             </div>
         </div>

@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Complaint, GatePass, Student, VisitorPass } from './types';
 import {
+    adminSignOut,
     errorMessage,
     loadComplaints,
     loadPasses,
     loadSessionStudentId,
-    loadStudents,
+    loadStudentById,
     loadVisitorPasses,
     saveComplaint,
     savePass,
@@ -13,6 +14,7 @@ import {
     saveStudentRecord,
     saveVisitorPass,
     seedDemoDataIfNeeded,
+    subscribeToTables,
 } from './store';
 import { C, S } from './theme';
 import { SignIn } from './components/SignIn';
@@ -58,18 +60,20 @@ const App = () => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
-    const refresh = useCallback(async () => {
-        setLoading(true);
-        setError('');
+    const refresh = useCallback(async (silent = false) => {
+        if (!silent) {
+            setLoading(true);
+            setError('');
+        }
         try {
             const [p, c, v] = await Promise.all([loadPasses(), loadComplaints(), loadVisitorPasses()]);
             setPasses(p);
             setComplaints(c);
             setVisitorPasses(v);
         } catch (e) {
-            setError(errorMessage(e));
+            if (!silent) setError(errorMessage(e));
         } finally {
-            setLoading(false);
+            if (!silent) setLoading(false);
         }
     }, []);
 
@@ -79,8 +83,7 @@ const App = () => {
             const sessionId = loadSessionStudentId();
             if (sessionId) {
                 try {
-                    const students = await loadStudents();
-                    const found = students.find((s) => s.id === sessionId);
+                    const found = await loadStudentById(sessionId);
                     if (found) setStudent(found);
                 } catch {
                     /* ignore: the student will sign in again */
@@ -89,6 +92,9 @@ const App = () => {
             setBootstrapped(true);
             await refresh();
         })();
+        return subscribeToTables('student-app-sync', ['gate_passes', 'complaints', 'visitor_passes'], () => {
+            void refresh(true);
+        });
     }, [refresh]);
 
     const upsertPass = (p: GatePass) =>
@@ -151,10 +157,14 @@ const App = () => {
     }
 
     if (authView === 'admin') {
+        const leaveAdmin = () => {
+            void adminSignOut();
+            setAuthView('signIn');
+        };
         return (
             <div style={S.shell}>
                 <div style={S.phone}>
-                    <AdminPanel onBack={() => setAuthView('signIn')} onSignOut={() => setAuthView('signIn')} />
+                    <AdminPanel onBack={leaveAdmin} onSignOut={leaveAdmin} />
                 </div>
             </div>
         );
@@ -283,7 +293,7 @@ const App = () => {
                 {error && (
                     <div role="alert" style={{ margin: 12, padding: '10px 12px', background: C.redSoft, color: C.red, borderRadius: 12, display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
                         <span>{error}</span>
-                        <button style={{ border: `1px solid ${C.red}`, background: '#fff', color: C.red, borderRadius: 999, padding: '4px 14px', cursor: 'pointer', fontFamily: 'inherit' }} onClick={refresh}>
+                        <button style={{ border: `1px solid ${C.red}`, background: '#fff', color: C.red, borderRadius: 999, padding: '4px 14px', cursor: 'pointer', fontFamily: 'inherit' }} onClick={() => refresh()}>
                             Retry
                         </button>
                     </div>

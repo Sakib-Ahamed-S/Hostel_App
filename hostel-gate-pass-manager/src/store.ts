@@ -1,156 +1,624 @@
-import { Complaint, GatePass, LaundryRequest, PaymentTxn, SimpleRequest, Student, VisitorPass } from './types';
+import {
+    Complaint,
+    ComplaintCategory,
+    ComplaintStatus,
+    GatePass,
+    LaundryRequest,
+    LaundryStatus,
+    PassStatus,
+    PassType,
+    PaymentCategory,
+    PaymentStatus,
+    PaymentTxn,
+    SimpleRequest,
+    SimpleRequestKind,
+    Student,
+    VisitorIdProof,
+    VisitorPass,
+    VisitorPassStatus,
+    VisitorRelationship,
+} from './types';
+import { getSupabaseClient, isSupabaseConfigured } from './supabase';
 
-// Standalone version: the original app (built inside AWS Quick) persisted
-// every table below through Quick's shared page-storage runtime, which only
-// exists inside Quick's sandbox. This version keeps the exact same function
-// names and signatures but stores everything in the browser's localStorage
-// instead, so the app works fully standalone (GitHub Pages, a Capacitor/
-// Cordova APK, or any static host). Data is local to each device/browser -
-// it is NOT shared between a student's device and the admin's device the
-// way Quick's shared storage was. If you need that, you will need your own
-// backend and to swap the implementations below for calls to it; every
-// other file in this project is unaffected by that change.
+// Supabase-backed data layer.
+// Every table in this file syncs across all devices (student phones, warden
+// tablets, admin laptops). Only the current device's signed-in student ID is
+// remembered in localStorage, and the short-lived admin session token is kept
+// in memory/sessionStorage.
+//
+// Database schema & RPC setup: see supabase/schema.sql
 
-const TABLE_PASSES = 'gate-passes';
+const TABLE_PASSES = 'gate_passes';
 const TABLE_STUDENTS = 'students';
 const TABLE_PAYMENTS = 'payments';
-const TABLE_LAUNDRY = 'laundry';
-const TABLE_REQUESTS = 'simple-requests';
+const TABLE_LAUNDRY = 'laundry_requests';
+const TABLE_REQUESTS = 'simple_requests';
 const TABLE_COMPLAINTS = 'complaints';
-const TABLE_VISITORS = 'visitor-passes';
-const SESSION_KEY = 'hostel-student-id';
-const SEED_KEY = 'hostel-seeded-v2';
+const TABLE_VISITORS = 'visitor_passes';
 
-// Master login for the hostel admin panel. This check runs entirely in the
-// browser (there is no server here), so it is a soft gate that keeps casual
-// visitors out of the admin view - it is not real authentication, since
-// anyone who inspects the app's code can read these values.
-export const ADMIN_USERNAME = 'SOE-HOSTEL';
-export const ADMIN_PASSWORD = 'Rockers@1975';
+const SESSION_KEY = 'hostel-student-id';
+const ADMIN_TOKEN_KEY = 'hostel-admin-token';
+
+let inMemoryAdminToken: string | null = null;
+
+function getAdminToken(): string | null {
+    if (inMemoryAdminToken) return inMemoryAdminToken;
+    try {
+        inMemoryAdminToken = window.sessionStorage.getItem(ADMIN_TOKEN_KEY);
+        return inMemoryAdminToken;
+    } catch {
+        return null;
+    }
+}
+
+function setAdminToken(token: string | null): void {
+    inMemoryAdminToken = token;
+    try {
+        if (token) window.sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+        else window.sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+    } catch {
+        /* sessionStorage unavailable — token still kept in memory */
+    }
+}
 
 export function errorMessage(e: unknown): string {
-    if (e instanceof Error) return e.message;
+    if (e instanceof Error && e.message) return e.message;
+    if (e && typeof e === 'object' && 'message' in e) {
+        const msg = (e as { message?: unknown }).message;
+        const code = 'code' in e ? String((e as { code?: unknown }).code || '') : '';
+        if (code === '23505') return 'That username or record already exists. Choose another.';
+        if (typeof msg === 'string' && msg.trim()) return msg;
+    }
     return 'Something went wrong. Please try again.';
 }
 
-function tableKey(tableName: string): string {
-    return `hostel-table-${tableName}`;
-}
-
-function readTable<T>(tableName: string): Record<string, T> {
-    try {
-        const raw = window.localStorage.getItem(tableKey(tableName));
-        return raw ? (JSON.parse(raw) as Record<string, T>) : {};
-    } catch {
-        return {};
+function throwIfError(error: unknown): void {
+    if (error) {
+        throw new Error(errorMessage(error));
     }
 }
 
-function writeTable<T>(tableName: string, data: Record<string, T>): void {
+// ---- Row types & mappers (snake_case DB <-> camelCase TS) ----
+
+type StudentRow = {
+    id: string;
+    username: string;
+    name: string;
+    tower: string;
+    room: string;
+    bed: string;
+    phone: string;
+    usn: string;
+    course: string;
+    gender: string;
+    blood_group: string;
+    dob: string;
+    email: string;
+    aadhaar_number: string;
+    parent_name: string;
+    parent_mobile: string;
+    parent_email: string;
+    local_guardian: string;
+    emergency_contact: string;
+    address: string;
+    agreement_start: string;
+    agreement_end: string;
+    move_in_date: string;
+    move_out_date: string;
+    photo_data_url: string;
+};
+
+type GatePassRow = {
+    id: string;
+    student_id: string;
+    student_name: string;
+    tower: string;
+    room: string;
+    type: PassType;
+    destination: string;
+    reason: string;
+    emergency_contact: string;
+    out_at: string;
+    return_at: string;
+    status: PassStatus;
+    created_at: string;
+    approved_at: string | null;
+    checked_out_at: string | null;
+    checked_in_at: string | null;
+};
+
+type PaymentRow = {
+    id: string;
+    student_id: string;
+    category: PaymentCategory;
+    label: string;
+    amount: number | string;
+    status: PaymentStatus;
+    date: string;
+};
+
+type LaundryRow = {
+    id: string;
+    student_id: string;
+    items: string;
+    bag_count: number;
+    requested_at: string;
+    status: LaundryStatus;
+};
+
+type SimpleRequestRow = {
+    id: string;
+    student_id: string;
+    kind: SimpleRequestKind;
+    details: string;
+    created_at: string;
+    status: 'Submitted' | 'Reviewed';
+};
+
+type ComplaintRow = {
+    id: string;
+    ref: string;
+    student_id: string;
+    tower: string;
+    room: string;
+    bed: string;
+    category: ComplaintCategory;
+    description: string;
+    status: ComplaintStatus;
+    created_at: string;
+};
+
+type VisitorPassRow = {
+    id: string;
+    student_id: string;
+    visitor_name: string;
+    relationship: VisitorRelationship;
+    visitor_mobile: string;
+    id_proof_type: VisitorIdProof;
+    id_proof_number: string;
+    out_at: string;
+    visitor_count: number;
+    purpose: string;
+    photo_data_url: string;
+    status: VisitorPassStatus;
+    created_at: string;
+};
+
+function fromStudentRow(r: StudentRow): Student {
+    return {
+        id: r.id,
+        username: r.username,
+        // Password hashes are never returned to the browser.
+        password: '',
+        name: r.name || '',
+        tower: r.tower || '',
+        room: r.room || '',
+        bed: r.bed || '',
+        phone: r.phone || '',
+        usn: r.usn || '',
+        course: r.course || '',
+        gender: r.gender || '',
+        bloodGroup: r.blood_group || '',
+        dob: r.dob || '',
+        email: r.email || '',
+        aadhaarNumber: r.aadhaar_number || '',
+        parentName: r.parent_name || '',
+        parentMobile: r.parent_mobile || '',
+        parentEmail: r.parent_email || '',
+        localGuardian: r.local_guardian || '',
+        emergencyContact: r.emergency_contact || '',
+        address: r.address || '',
+        agreementStart: r.agreement_start || '',
+        agreementEnd: r.agreement_end || '',
+        moveInDate: r.move_in_date || '',
+        moveOutDate: r.move_out_date || '',
+        photoDataUrl: r.photo_data_url || '',
+    };
+}
+
+function fromGatePassRow(r: GatePassRow): GatePass {
+    return {
+        id: r.id,
+        studentId: r.student_id,
+        studentName: r.student_name,
+        tower: r.tower || '',
+        room: r.room || '',
+        type: r.type,
+        destination: r.destination || '',
+        reason: r.reason || '',
+        emergencyContact: r.emergency_contact || '',
+        outAt: r.out_at,
+        returnAt: r.return_at,
+        status: r.status,
+        createdAt: r.created_at,
+        approvedAt: r.approved_at ?? undefined,
+        checkedOutAt: r.checked_out_at ?? undefined,
+        checkedInAt: r.checked_in_at ?? undefined,
+    };
+}
+
+function toGatePassRow(p: GatePass): GatePassRow {
+    return {
+        id: p.id,
+        student_id: p.studentId,
+        student_name: p.studentName,
+        tower: p.tower || '',
+        room: p.room || '',
+        type: p.type,
+        destination: p.destination || '',
+        reason: p.reason || '',
+        emergency_contact: p.emergencyContact || '',
+        out_at: p.outAt,
+        return_at: p.returnAt,
+        status: p.status,
+        created_at: p.createdAt,
+        approved_at: p.approvedAt ?? null,
+        checked_out_at: p.checkedOutAt ?? null,
+        checked_in_at: p.checkedInAt ?? null,
+    };
+}
+
+function fromPaymentRow(r: PaymentRow): PaymentTxn {
+    return {
+        id: r.id,
+        studentId: r.student_id,
+        category: r.category,
+        label: r.label,
+        amount: Number(r.amount),
+        status: r.status,
+        date: r.date,
+    };
+}
+
+function fromLaundryRow(r: LaundryRow): LaundryRequest {
+    return {
+        id: r.id,
+        studentId: r.student_id,
+        items: r.items,
+        bagCount: Number(r.bag_count),
+        requestedAt: r.requested_at,
+        status: r.status,
+    };
+}
+
+function fromSimpleRequestRow(r: SimpleRequestRow): SimpleRequest {
+    return {
+        id: r.id,
+        studentId: r.student_id,
+        kind: r.kind,
+        details: r.details,
+        createdAt: r.created_at,
+        status: r.status,
+    };
+}
+
+function fromComplaintRow(r: ComplaintRow): Complaint {
+    return {
+        id: r.id,
+        ref: r.ref,
+        studentId: r.student_id,
+        tower: r.tower || '',
+        room: r.room || '',
+        bed: r.bed || '',
+        category: r.category,
+        description: r.description,
+        status: r.status,
+        createdAt: r.created_at,
+    };
+}
+
+function fromVisitorRow(r: VisitorPassRow): VisitorPass {
+    return {
+        id: r.id,
+        studentId: r.student_id,
+        visitorName: r.visitor_name,
+        relationship: r.relationship,
+        visitorMobile: r.visitor_mobile,
+        idProofType: r.id_proof_type,
+        idProofNumber: r.id_proof_number || '',
+        outAt: r.out_at,
+        visitorCount: Number(r.visitor_count),
+        purpose: r.purpose || '',
+        photoDataUrl: r.photo_data_url || '',
+        status: r.status,
+        createdAt: r.created_at,
+    };
+}
+
+// ---- Admin auth (verified server-side with bcrypt via Supabase RPC) ----
+
+export async function verifyAdminLogin(username: string, password: string): Promise<boolean> {
+    const sb = getSupabaseClient();
+    const { data, error } = await sb.rpc('verify_admin_login', {
+        p_username: username.trim(),
+        p_password: password,
+    });
+    throwIfError(error);
+    const result = data as { ok?: boolean; token?: string | null } | null;
+    if (result?.ok && result.token) {
+        setAdminToken(result.token);
+        return true;
+    }
+    setAdminToken(null);
+    return false;
+}
+
+export async function adminSignOut(): Promise<void> {
+    const token = getAdminToken();
+    setAdminToken(null);
+    if (!token || !isSupabaseConfigured) return;
     try {
-        window.localStorage.setItem(tableKey(tableName), JSON.stringify(data));
+        const sb = getSupabaseClient();
+        await sb.rpc('admin_logout', { p_admin_token: token });
     } catch {
-        /* storage unavailable (e.g. private browsing quota) - the write is dropped */
+        /* ignore network errors on sign-out — local token is already cleared */
     }
 }
 
-async function loadTable<T>(tableName: string): Promise<T[]> {
-    return Object.values(readTable<T>(tableName));
-}
-
-async function saveTableItem<T>(tableName: string, key: string, value: T): Promise<void> {
-    const data = readTable<T>(tableName);
-    data[key] = value;
-    writeTable(tableName, data);
-}
-
-// ---- Gate passes (shared across every student and the admin panel) ----
+// ---- Gate passes (synced across every student and the admin panel) ----
 
 export async function loadPasses(): Promise<GatePass[]> {
-    const passes = await loadTable<GatePass>(TABLE_PASSES);
-    return passes.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const sb = getSupabaseClient();
+    const { data, error } = await sb
+        .from(TABLE_PASSES)
+        .select('*')
+        .order('created_at', { ascending: false });
+    throwIfError(error);
+    return ((data as GatePassRow[]) || []).map(fromGatePassRow);
 }
 
 export async function savePass(p: GatePass): Promise<void> {
-    await saveTableItem(TABLE_PASSES, p.id, p);
+    const sb = getSupabaseClient();
+    const { error } = await sb.from(TABLE_PASSES).upsert(toGatePassRow(p), { onConflict: 'id' });
+    throwIfError(error);
 }
 
-// ---- Student accounts (created only by the admin panel) ----
+// ---- Student accounts (created / password-reset by admin, self-profile editable) ----
 
 export async function loadStudents(): Promise<Student[]> {
-    return loadTable<Student>(TABLE_STUDENTS);
+    const sb = getSupabaseClient();
+    const { data, error } = await sb.from(TABLE_STUDENTS).select('*').order('name', { ascending: true });
+    throwIfError(error);
+    return ((data as StudentRow[]) || []).map(fromStudentRow);
+}
+
+export async function loadStudentById(id: string): Promise<Student | null> {
+    const sb = getSupabaseClient();
+    const { data, error } = await sb
+        .from(TABLE_STUDENTS)
+        .select('*')
+        .eq('id', id.trim().toLowerCase())
+        .maybeSingle();
+    throwIfError(error);
+    return data ? fromStudentRow(data as StudentRow) : null;
 }
 
 export async function saveStudentRecord(s: Student): Promise<void> {
-    await saveTableItem(TABLE_STUDENTS, s.id, s);
+    const sb = getSupabaseClient();
+    // If a password is supplied (admin create login or admin reset password),
+    // call the admin-protected RPC which hashes the password with bcrypt in Postgres.
+    if (s.password) {
+        const token = getAdminToken();
+        const { password, ...profile } = s;
+        const { error } = await sb.rpc('admin_save_student', {
+            p_admin_token: token,
+            p_student: profile,
+            p_password: password,
+        });
+        throwIfError(error);
+        return;
+    }
+
+    // Profile-only update (name, phone, KYC details, photo) — never touches credentials.
+    const { password: _unused, ...profile } = s;
+    const { error } = await sb.rpc('update_student_profile', {
+        p_student: profile,
+    });
+    throwIfError(error);
 }
 
 export async function findStudent(username: string, password: string): Promise<Student | null> {
-    const students = await loadStudents();
-    const u = username.trim().toLowerCase();
-    const match = students.find((s) => s.username.trim().toLowerCase() === u && s.password === password);
-    return match ?? null;
+    const sb = getSupabaseClient();
+    const { data, error } = await sb.rpc('verify_student_login', {
+        p_username: username.trim(),
+        p_password: password,
+    });
+    throwIfError(error);
+    const rows = (data as StudentRow[]) || [];
+    return rows.length > 0 ? fromStudentRow(rows[0]) : null;
 }
 
 export async function usernameExists(username: string): Promise<boolean> {
-    const students = await loadStudents();
-    const u = username.trim().toLowerCase();
-    return students.some((s) => s.username.trim().toLowerCase() === u);
+    const sb = getSupabaseClient();
+    const { data, error } = await sb.rpc('student_username_exists', {
+        p_username: username.trim(),
+    });
+    throwIfError(error);
+    return Boolean(data);
+}
+
+export async function changeStudentPassword(
+    studentId: string,
+    oldPassword: string,
+    newPassword: string
+): Promise<boolean> {
+    const sb = getSupabaseClient();
+    const { data, error } = await sb.rpc('change_student_password', {
+        p_student_id: studentId.trim().toLowerCase(),
+        p_old_password: oldPassword,
+        p_new_password: newPassword,
+    });
+    throwIfError(error);
+    return Boolean(data);
 }
 
 // ---- Payments ----
 
 export async function loadPayments(): Promise<PaymentTxn[]> {
-    const txns = await loadTable<PaymentTxn>(TABLE_PAYMENTS);
-    return txns.sort((a, b) => b.date.localeCompare(a.date));
+    const sb = getSupabaseClient();
+    const { data, error } = await sb.from(TABLE_PAYMENTS).select('*').order('date', { ascending: false });
+    throwIfError(error);
+    return ((data as PaymentRow[]) || []).map(fromPaymentRow);
 }
 
 export async function savePaymentTxn(p: PaymentTxn): Promise<void> {
-    await saveTableItem(TABLE_PAYMENTS, p.id, p);
+    const sb = getSupabaseClient();
+    const token = getAdminToken();
+    const { error } = await sb.rpc('admin_save_payment', {
+        p_admin_token: token,
+        p_payment: p,
+    });
+    throwIfError(error);
 }
 
 // ---- Laundry ----
 
 export async function loadLaundry(): Promise<LaundryRequest[]> {
-    const items = await loadTable<LaundryRequest>(TABLE_LAUNDRY);
-    return items.sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));
+    const sb = getSupabaseClient();
+    const { data, error } = await sb
+        .from(TABLE_LAUNDRY)
+        .select('*')
+        .order('requested_at', { ascending: false });
+    throwIfError(error);
+    return ((data as LaundryRow[]) || []).map(fromLaundryRow);
 }
 
 export async function saveLaundryRequest(r: LaundryRequest): Promise<void> {
-    await saveTableItem(TABLE_LAUNDRY, r.id, r);
+    const sb = getSupabaseClient();
+    const { error } = await sb.from(TABLE_LAUNDRY).upsert(
+        {
+            id: r.id,
+            student_id: r.studentId,
+            items: r.items,
+            bag_count: r.bagCount,
+            requested_at: r.requestedAt,
+            status: r.status,
+        },
+        { onConflict: 'id' }
+    );
+    throwIfError(error);
 }
 
 // ---- Room change / move-out requests ----
 
 export async function loadSimpleRequests(): Promise<SimpleRequest[]> {
-    const items = await loadTable<SimpleRequest>(TABLE_REQUESTS);
-    return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const sb = getSupabaseClient();
+    const { data, error } = await sb
+        .from(TABLE_REQUESTS)
+        .select('*')
+        .order('created_at', { ascending: false });
+    throwIfError(error);
+    return ((data as SimpleRequestRow[]) || []).map(fromSimpleRequestRow);
 }
 
 export async function saveSimpleRequest(r: SimpleRequest): Promise<void> {
-    await saveTableItem(TABLE_REQUESTS, r.id, r);
+    const sb = getSupabaseClient();
+    const { error } = await sb.from(TABLE_REQUESTS).upsert(
+        {
+            id: r.id,
+            student_id: r.studentId,
+            kind: r.kind,
+            details: r.details,
+            created_at: r.createdAt,
+            status: r.status,
+        },
+        { onConflict: 'id' }
+    );
+    throwIfError(error);
 }
 
 // ---- Complaints ----
 
 export async function loadComplaints(): Promise<Complaint[]> {
-    const items = await loadTable<Complaint>(TABLE_COMPLAINTS);
-    return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const sb = getSupabaseClient();
+    const { data, error } = await sb
+        .from(TABLE_COMPLAINTS)
+        .select('*')
+        .order('created_at', { ascending: false });
+    throwIfError(error);
+    return ((data as ComplaintRow[]) || []).map(fromComplaintRow);
 }
 
 export async function saveComplaint(c: Complaint): Promise<void> {
-    await saveTableItem(TABLE_COMPLAINTS, c.id, c);
+    const sb = getSupabaseClient();
+    const { error } = await sb.from(TABLE_COMPLAINTS).upsert(
+        {
+            id: c.id,
+            ref: c.ref,
+            student_id: c.studentId,
+            tower: c.tower || '',
+            room: c.room || '',
+            bed: c.bed || '',
+            category: c.category,
+            description: c.description,
+            status: c.status,
+            created_at: c.createdAt,
+        },
+        { onConflict: 'id' }
+    );
+    throwIfError(error);
 }
 
 // ---- Visitor passes ----
 
 export async function loadVisitorPasses(): Promise<VisitorPass[]> {
-    const items = await loadTable<VisitorPass>(TABLE_VISITORS);
-    return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const sb = getSupabaseClient();
+    const { data, error } = await sb
+        .from(TABLE_VISITORS)
+        .select('*')
+        .order('created_at', { ascending: false });
+    throwIfError(error);
+    return ((data as VisitorPassRow[]) || []).map(fromVisitorRow);
 }
 
 export async function saveVisitorPass(v: VisitorPass): Promise<void> {
-    await saveTableItem(TABLE_VISITORS, v.id, v);
+    const sb = getSupabaseClient();
+    const { error } = await sb.from(TABLE_VISITORS).upsert(
+        {
+            id: v.id,
+            student_id: v.studentId,
+            visitor_name: v.visitorName,
+            relationship: v.relationship,
+            visitor_mobile: v.visitorMobile,
+            id_proof_type: v.idProofType,
+            id_proof_number: v.idProofNumber || '',
+            out_at: v.outAt,
+            visitor_count: v.visitorCount,
+            purpose: v.purpose || '',
+            photo_data_url: v.photoDataUrl || '',
+            status: v.status,
+            created_at: v.createdAt,
+        },
+        { onConflict: 'id' }
+    );
+    throwIfError(error);
+}
+
+// ---- Realtime sync helper ----
+
+export function subscribeToTables(
+    channelName: string,
+    tables: string[],
+    onChange: () => void
+): () => void {
+    if (!isSupabaseConfigured) return () => {};
+    try {
+        const sb = getSupabaseClient();
+        let channel = sb.channel(channelName);
+        for (const table of tables) {
+            channel = channel.on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table },
+                () => onChange()
+            );
+        }
+        channel.subscribe();
+        return () => {
+            sb.removeChannel(channel);
+        };
+    } catch {
+        return () => {};
+    }
 }
 
 // ---- Session (which student is signed in on this device) ----
@@ -172,89 +640,8 @@ export function saveSessionStudentId(id: string | null): void {
     }
 }
 
-// ---- Demo seed data (first run only, so the app is not empty before the admin creates logins) ----
-
-function blankStudent(overrides: Partial<Student>): Student {
-    return {
-        id: '',
-        username: '',
-        password: '',
-        name: '',
-        tower: '',
-        room: '',
-        bed: '',
-        phone: '',
-        usn: '',
-        course: '',
-        gender: '',
-        bloodGroup: '',
-        dob: '',
-        email: '',
-        aadhaarNumber: '',
-        parentName: '',
-        parentMobile: '',
-        parentEmail: '',
-        localGuardian: '',
-        emergencyContact: '',
-        address: '',
-        agreementStart: '',
-        agreementEnd: '',
-        moveInDate: '',
-        moveOutDate: '',
-        photoDataUrl: '',
-        ...overrides,
-    };
-}
-
+// Demo accounts are now seeded once server-side via supabase/schema.sql.
+// Kept as a no-op export for compatibility with App.tsx bootstrap.
 export async function seedDemoDataIfNeeded(): Promise<void> {
-    try {
-        if (window.localStorage.getItem(SEED_KEY)) return;
-    } catch {
-        /* ignore, try seeding anyway */
-    }
-    try {
-        const students = await loadStudents();
-        if (students.length === 0) {
-            const demo = blankStudent({
-                id: 'demo',
-                username: 'demo',
-                password: 'demo123',
-                name: 'Arjun Mehta',
-                tower: 'Tower - 2',
-                room: '214',
-                bed: 'Bed B',
-                phone: '98765 43210',
-                usn: '1DS22CS045',
-                course: 'B.Tech - Computer Science & Engineering',
-                gender: 'Male',
-                bloodGroup: 'A+',
-                dob: '2005-03-14',
-                email: 'arjun.mehta@gmail.com',
-                parentName: 'Rakesh Mehta',
-                parentMobile: '98111 22333',
-                parentEmail: 'rakesh.mehta@gmail.com',
-                emergencyContact: '98766 54321',
-                address: 'No. 14, 2nd Cross, Indira Nagar, Bengaluru, Karnataka 560038',
-                agreementStart: '2026-08-01',
-                agreementEnd: '2027-07-31',
-                moveInDate: '2026-08-03',
-            });
-            await saveStudentRecord(demo);
-            const payments: PaymentTxn[] = [
-                { id: 'pay-1', studentId: 'demo', category: 'Hostel Fee', label: 'Hostel Fee Payment', amount: 90000, status: 'Confirmed', date: '2026-09-02' },
-                { id: 'pay-2', studentId: 'demo', category: 'Hostel Fee', label: 'Hostel Fee Payment', amount: 29000, status: 'Confirmed', date: '2026-09-02' },
-                { id: 'pay-3', studentId: 'demo', category: 'Mess Fee', label: 'Mess Fee Payment', amount: 60000, status: 'Confirmed', date: '2026-09-02' },
-                { id: 'pay-4', studentId: 'demo', category: 'Mess Fee', label: 'Mess Fee Payment', amount: 34500, status: 'Confirmed', date: '2026-09-02' },
-            ];
-            for (const p of payments) await savePaymentTxn(p);
-        }
-    } catch {
-        /* storage not reachable yet; the app still works, just without seed data */
-    } finally {
-        try {
-            window.localStorage.setItem(SEED_KEY, '1');
-        } catch {
-            /* ignore */
-        }
-    }
+    /* intentionally empty */
 }

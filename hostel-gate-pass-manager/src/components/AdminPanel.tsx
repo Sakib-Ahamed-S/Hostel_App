@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { GatePass, PaymentCategory, PaymentStatus, PaymentTxn, Student } from '../types';
 import { C, S, formatTower } from '../theme';
-import { errorMessage, loadPasses, loadPayments, loadStudents, savePaymentTxn, saveStudentRecord, usernameExists } from '../store';
+import { errorMessage, loadPasses, loadPayments, loadStudents, savePaymentTxn, saveStudentRecord, subscribeToTables, usernameExists } from '../store';
 import { IconBack, IconCard, IconUser, IconUtensils } from './Icons';
 import { StatusPill } from './Requests';
 
@@ -29,23 +29,28 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
     const [feeNotice, setFeeNotice] = useState('');
     const [savingFee, setSavingFee] = useState(false);
 
-    const refresh = async () => {
-        setLoading(true);
-        setError('');
+    const refresh = async (silent = false) => {
+        if (!silent) {
+            setLoading(true);
+            setError('');
+        }
         try {
             const [p, s, pay] = await Promise.all([loadPasses(), loadStudents(), loadPayments()]);
             setPasses(p);
             setStudents(s.sort((a, b) => a.name.localeCompare(b.name)));
             setPayments(pay);
         } catch (e) {
-            setError(errorMessage(e));
+            if (!silent) setError(errorMessage(e));
         } finally {
-            setLoading(false);
+            if (!silent) setLoading(false);
         }
     };
 
     useEffect(() => {
         refresh();
+        return subscribeToTables('admin-panel-sync', ['gate_passes', 'students', 'payments'], () => {
+            void refresh(true);
+        });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -215,7 +220,7 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
                 <div style={{ ...S.pad, marginTop: 12 }}>
                     <div role="alert" style={{ padding: '10px 12px', background: C.redSoft, color: C.red, borderRadius: 12, fontSize: 14, display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                         <span>{error}</span>
-                        <button onClick={refresh} style={{ border: `1px solid ${C.red}`, background: '#fff', color: C.red, borderRadius: 999, padding: '2px 12px', cursor: 'pointer', fontFamily: 'inherit' }}>
+                        <button onClick={() => refresh()} style={{ border: `1px solid ${C.red}`, background: '#fff', color: C.red, borderRadius: 999, padding: '2px 12px', cursor: 'pointer', fontFamily: 'inherit' }}>
                             Retry
                         </button>
                     </div>

@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { Student } from '../types';
 import { C, S } from '../theme';
+import { changeStudentPassword } from '../store';
 import { IconBack } from './Icons';
 
 type Props = { student: Student; onBack: () => void; onUpdateStudent: (s: Student) => Promise<void> };
 
-export const Settings = ({ student, onBack, onUpdateStudent }: Props) => {
+export const Settings = ({ student, onBack }: Props) => {
     const [notifEnabled, setNotifEnabled] = useState(true);
     const [oldPass, setOldPass] = useState('');
     const [newPass, setNewPass] = useState('');
@@ -16,7 +17,7 @@ export const Settings = ({ student, onBack, onUpdateStudent }: Props) => {
     const changePassword = async () => {
         setErr('');
         setMsg('');
-        if (oldPass !== student.password) {
+        if (!oldPass) {
             setErr('Your current password is incorrect.');
             return;
         }
@@ -26,7 +27,11 @@ export const Settings = ({ student, onBack, onUpdateStudent }: Props) => {
         }
         setBusy(true);
         try {
-            await onUpdateStudent({ ...student, password: newPass });
+            const ok = await changeStudentPassword(student.id, oldPass, newPass);
+            if (!ok) {
+                setErr('Your current password is incorrect.');
+                return;
+            }
             setOldPass('');
             setNewPass('');
             setMsg('Password updated.');
