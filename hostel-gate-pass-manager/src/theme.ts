@@ -28,8 +28,8 @@ export const FONT = '"Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", R
 
 export const S: Record<string, React.CSSProperties> = {
     shell: { minHeight: '100dvh', width: '100%', background: '#e9eaf2', display: 'flex', justifyContent: 'center', fontFamily: FONT, color: C.ink },
-    phone: { width: '100%', maxWidth: 480, minHeight: '100dvh', background: C.bg, position: 'relative', display: 'flex', flexDirection: 'column', overflowX: 'hidden' },
-    scroll: { flex: 1, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'calc(96px + env(safe-area-inset-bottom, 0px))' },
+    phone: { width: '100%', maxWidth: 480, minHeight: '100dvh', background: C.bg, position: 'relative', display: 'flex', flexDirection: 'column' },
+    scroll: { flex: 1, width: '100%', paddingBottom: 'calc(96px + env(safe-area-inset-bottom, 0px))' },
     pad: { paddingLeft: 'max(16px, env(safe-area-inset-left, 0px))', paddingRight: 'max(16px, env(safe-area-inset-right, 0px))' },
     h1: { fontSize: 24, fontWeight: 700, margin: 0 },
     h2: { fontSize: 20, fontWeight: 600, margin: '0 0 12px' },

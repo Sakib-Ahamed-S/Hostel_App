@@ -5,21 +5,28 @@
 }
 
 html,
-body,
-#root {
+body {
     margin: 0;
     padding: 0;
-    min-height: 100%;
     width: 100%;
+    min-height: 100%;
     background: #e9eaf2;
-    overflow-x: hidden;
     -webkit-text-size-adjust: 100%;
     -webkit-font-smoothing: antialiased;
     -webkit-tap-highlight-color: transparent;
+    -webkit-overflow-scrolling: touch;
 }
 
-body {
-    overscroll-behavior-y: none;
+#root {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    min-height: 100dvh;
+}
+
+/* Clip horizontal overflow WITHOUT creating nested scroll containers */
+.app-phone {
+    overflow-x: clip;
 }
 
 button,
@@ -40,8 +47,7 @@ textarea {
 /* Full-bleed app chrome on all Android & iPhone displays */
 @media (max-width: 520px) {
     html,
-    body,
-    #root {
+    body {
         background: #f5f6fb;
     }
 

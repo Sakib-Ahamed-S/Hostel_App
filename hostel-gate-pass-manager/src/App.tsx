@@ -98,6 +98,10 @@ const App = () => {
         });
     }, [refresh]);
 
+    useEffect(() => {
+        window.scrollTo(0, 0);
+    }, [nav, screen, authView]);
+
     const upsertPass = (p: GatePass) =>
         setPasses((prev) => [p, ...prev.filter((x) => x.id !== p.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
     const upsertComplaint = (c: Complaint) =>
