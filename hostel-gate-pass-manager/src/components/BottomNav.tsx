@@ -16,7 +16,8 @@ const ITEMS: { id: NavId; label: string; icon: (c: string) => React.ReactNode }[
 export const BottomNav = ({ active, onChange }: Props) => (
     <nav
         aria-label="Main"
-        style={{ position: 'fixed', bottom: 0, left: '50%', transform: 'translateX(-50%)', width: '100%', maxWidth: 440, background: '#fff', borderTop: `1px solid ${C.line}`, display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', padding: '8px 0 calc(10px + env(safe-area-inset-bottom, 0px))', zIndex: 5 }}
+        className="app-bottom-nav"
+        style={{ position: 'fixed', bottom: 0, left: '50%', transform: 'translateX(-50%)', width: '100%', maxWidth: 480, background: '#fff', borderTop: `1px solid ${C.line}`, display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', padding: '8px env(safe-area-inset-right, 0px) calc(10px + env(safe-area-inset-bottom, 0px)) env(safe-area-inset-left, 0px)', zIndex: 5 }}
     >
         {ITEMS.map((it) => {
             const on = it.id === active;

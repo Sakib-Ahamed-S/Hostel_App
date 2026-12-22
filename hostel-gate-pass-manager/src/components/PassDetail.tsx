@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { GatePass } from '../types';
 import { C, S, logStamp, longDate, timeOnly } from '../theme';
-import { IconBack, IconCheck, IconHistory, IconQr } from './Icons';
+import { IconBack, IconCheck, IconClock, IconHistory, IconQr } from './Icons';
 import { QrScanner } from './QrScanner';
 
 type Props = {
@@ -25,6 +25,7 @@ export const PassDetail = ({ pass, onBack, onUpdate }: Props) => {
     const [scanning, setScanning] = useState(false);
 
     const approved = pass.status === 'Approved';
+    const pending = pass.status === 'Pending';
     const nextOut = approved && !pass.checkedOutAt;
     const nextIn = approved && !!pass.checkedOutAt && !pass.checkedInAt;
 
@@ -43,38 +44,36 @@ export const PassDetail = ({ pass, onBack, onUpdate }: Props) => {
         }
     };
 
-    const cancel = async () => {
-        setBusy(true);
-        try {
-            await onUpdate({ ...pass, status: 'Cancelled' });
-        } catch (e) {
-            setErr(e instanceof Error ? e.message : 'Could not cancel the pass.');
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    const title = approved ? (pass.checkedInAt ? 'Pass completed' : 'Gate pass generated') : `Pass ${pass.status.toLowerCase()}`;
+    const title = approved
+        ? pass.checkedInAt
+            ? 'Pass completed'
+            : 'Gate pass approved'
+        : pending
+        ? 'Waiting for approval'
+        : `Pass ${pass.status.toLowerCase()}`;
     const sub = approved
         ? pass.checkedInAt
             ? 'You have returned to the hostel. This pass is closed.'
-            : 'Gate pass completed. You are authorized to leave the premises.'
+            : 'Approved by the hostel admin. You are authorized to leave the premises.'
+        : pending
+        ? 'Your request has been sent to the hostel admin. You can leave once approved.'
         : pass.status === 'Cancelled'
-        ? 'This pass was cancelled and can no longer be used.'
+        ? 'This pass was cancelled by the hostel admin and can no longer be used.'
         : 'This pass is not valid for exit.';
-    const tone = approved ? '#3a9a5c' : C.muted;
+    const tone = approved ? '#3a9a5c' : pending ? C.amber : pass.status === 'Rejected' ? C.red : C.muted;
+    const badgeBg = approved ? '#e3f4e8' : pending ? C.amberSoft : pass.status === 'Rejected' ? C.redSoft : C.greySoft;
 
     const rows: { label: string; at?: string; done: boolean }[] = [
         { label: 'Pass created', at: pass.createdAt, done: true },
-        { label: 'Warden approved', at: pass.approvedAt, done: !!pass.approvedAt },
+        { label: 'Admin approved', at: pass.approvedAt, done: !!pass.approvedAt },
         { label: 'Checked out (left hostel)', at: pass.checkedOutAt, done: !!pass.checkedOutAt },
         { label: 'Checked in (returned)', at: pass.checkedInAt, done: !!pass.checkedInAt },
     ];
 
     return (
-        <div style={{ ...S.scroll, paddingBottom: 32 }}>
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '18px 16px' }}>
-                <button aria-label="Back" onClick={onBack} style={{ position: 'absolute', left: 12, background: 'none', border: 'none', cursor: 'pointer', padding: 6, color: C.ink }}>
+        <div style={{ ...S.scroll, paddingBottom: 'calc(32px + env(safe-area-inset-bottom, 0px))' }}>
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'calc(18px + env(safe-area-inset-top, 0px)) 16px 18px' }}>
+                <button aria-label="Back" onClick={onBack} style={{ position: 'absolute', left: 12, bottom: 10, background: 'none', border: 'none', cursor: 'pointer', padding: 6, color: C.ink }}>
                     <IconBack size={26} />
                 </button>
                 <h1 style={{ ...S.h1, fontSize: 22 }}>Gate pass</h1>
@@ -82,8 +81,8 @@ export const PassDetail = ({ pass, onBack, onUpdate }: Props) => {
 
             <div style={{ ...S.pad, display: 'grid', gap: 16 }}>
                 <section style={{ ...S.card, borderRadius: 24, textAlign: 'center', padding: '28px 16px 20px' }}>
-                    <div aria-hidden="true" style={{ width: 76, height: 76, margin: '0 auto', borderRadius: '50%', background: approved ? '#e3f4e8' : C.greySoft, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <IconCheck size={40} color={tone} />
+                    <div aria-hidden="true" style={{ width: 76, height: 76, margin: '0 auto', borderRadius: '50%', background: badgeBg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        {pending ? <IconClock size={40} color={tone} /> : <IconCheck size={40} color={tone} />}
                     </div>
                     <h2 style={{ fontSize: 26, fontWeight: 700, color: tone, margin: '16px 0 6px' }}>{title}</h2>
                     <p style={{ color: C.muted, margin: '0 auto', maxWidth: 320, fontSize: 16 }}>{sub}</p>
@@ -135,11 +134,6 @@ export const PassDetail = ({ pass, onBack, onUpdate }: Props) => {
                             {nextOut ? 'Scan the code at the gate when leaving the hostel.' : 'Scan the code at the gate when you return.'}
                         </p>
                     </>
-                )}
-                {nextOut && (
-                    <button style={{ ...S.btnOutline, borderColor: '#aeb1c2', color: C.muted }} onClick={cancel} disabled={busy}>
-                        Cancel this pass
-                    </button>
                 )}
             </div>
             {scanning && (nextOut || nextIn) && (

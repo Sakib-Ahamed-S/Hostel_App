@@ -1,0 +1,70 @@
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    width: 100%;
+    background: #e9eaf2;
+    overflow-x: hidden;
+    -webkit-text-size-adjust: 100%;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+}
+
+body {
+    overscroll-behavior-y: none;
+}
+
+button,
+input,
+select,
+textarea {
+    font-family: inherit;
+    max-width: 100%;
+}
+
+/* Keep form inputs >= 16px so iOS Safari never auto-zooms on focus */
+input,
+select,
+textarea {
+    font-size: 16px;
+}
+
+/* Full-bleed app chrome on all Android & iPhone displays */
+@media (max-width: 520px) {
+    html,
+    body,
+    #root {
+        background: #f5f6fb;
+    }
+
+    .app-shell {
+        background: #f5f6fb !important;
+    }
+
+    .app-phone {
+        max-width: 100% !important;
+    }
+
+    .app-bottom-nav {
+        max-width: 100% !important;
+    }
+
+    .app-fab {
+        right: max(16px, env(safe-area-inset-right, 0px)) !important;
+    }
+}
+
+/* Prevent accidental horizontal squeeze on very compact 320-360px phones */
+@media (max-width: 360px) {
+    .app-grid-3 {
+        gap: 6px !important;
+    }
+}

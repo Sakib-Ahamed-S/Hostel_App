@@ -46,7 +46,7 @@ export const Home = ({ student, passes, onGatePass, onComplaint, onVisitor, onLa
     const todayMenu = MENU[new Date().getDay()];
     return (
         <div style={S.scroll}>
-            <div style={{ background: C.peach, padding: '20px 20px 26px', borderRadius: '0 0 36px 36px', position: 'relative' }}>
+            <div style={{ background: C.peach, padding: 'calc(20px + env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) 26px max(20px, env(safe-area-inset-left, 0px))', borderRadius: '0 0 36px 36px', position: 'relative' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div style={{ display: 'flex', alignItems: 'center' }}>
                         <Logo size={56} />
@@ -93,7 +93,7 @@ export const Home = ({ student, passes, onGatePass, onComplaint, onVisitor, onLa
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                         <h2 style={{ ...S.h2, margin: 0, fontSize: 24 }}>My room</h2>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+                    <div className="app-grid-3" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
                         <RoomBox icon={<IconBuilding size={24} color={C.orange} />} label="TOWER" value={formatTower(student.tower)} />
                         <RoomBox icon={<IconDoor size={24} color={C.orange} />} label="ROOM NO." value={`Room ${student.room}`} />
                         <RoomBox icon={<IconBed size={24} color={C.orange} />} label="BED NO." value={formatBed(student.bed)} />

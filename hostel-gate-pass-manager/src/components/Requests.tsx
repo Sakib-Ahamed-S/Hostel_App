@@ -155,7 +155,7 @@ export const Requests = ({ initialTab = 'gatepass', passes, complaints, visitorP
 
     return (
         <div style={{ ...S.scroll, position: 'relative' }}>
-            <div style={{ padding: '20px 16px 0' }}>
+            <div style={{ padding: 'calc(20px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px))' }}>
                 <h1 style={S.h1}>Requests</h1>
                 <Tabs active={tab} onChange={setTab} />
             </div>
@@ -215,7 +215,8 @@ export const Requests = ({ initialTab = 'gatepass', passes, complaints, visitorP
                     </div>
                     <button
                         onClick={onNewGatePass}
-                        style={{ position: 'fixed', right: 'max(16px, calc(50% - 204px))', bottom: 92, height: 56, padding: '0 24px', borderRadius: 999, border: 'none', background: C.orangeBtn, color: '#fff', fontSize: 18, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontFamily: 'inherit', boxShadow: '0 4px 14px rgba(0,0,0,0.18)' }}
+                        className="app-fab"
+                        style={{ position: 'fixed', right: 'max(16px, calc(50% - 224px))', bottom: 'calc(92px + env(safe-area-inset-bottom, 0px))', height: 56, padding: '0 24px', borderRadius: 999, border: 'none', background: C.orangeBtn, color: '#fff', fontSize: 18, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontFamily: 'inherit', boxShadow: '0 4px 14px rgba(0,0,0,0.18)', zIndex: 4, touchAction: 'manipulation' }}
                     >
                         <IconPlus size={22} color="#fff" /> New request
                     </button>
@@ -320,7 +321,8 @@ export const Requests = ({ initialTab = 'gatepass', passes, complaints, visitorP
                     </div>
                     <button
                         onClick={onNewComplaint}
-                        style={{ position: 'fixed', right: 'max(16px, calc(50% - 204px))', bottom: 92, height: 56, padding: '0 24px', borderRadius: 999, border: 'none', background: C.orangeBtn, color: '#fff', fontSize: 18, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontFamily: 'inherit', boxShadow: '0 4px 14px rgba(0,0,0,0.18)' }}
+                        className="app-fab"
+                        style={{ position: 'fixed', right: 'max(16px, calc(50% - 224px))', bottom: 'calc(92px + env(safe-area-inset-bottom, 0px))', height: 56, padding: '0 24px', borderRadius: 999, border: 'none', background: C.orangeBtn, color: '#fff', fontSize: 18, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontFamily: 'inherit', boxShadow: '0 4px 14px rgba(0,0,0,0.18)', zIndex: 4, touchAction: 'manipulation' }}
                     >
                         <IconPlus size={22} color="#fff" /> New Request
                     </button>
@@ -384,7 +386,8 @@ export const Requests = ({ initialTab = 'gatepass', passes, complaints, visitorP
 
                     <button
                         onClick={onNewVisitor}
-                        style={{ position: 'fixed', right: 'max(16px, calc(50% - 204px))', bottom: 92, height: 56, padding: '0 24px', borderRadius: 999, border: 'none', background: C.orangeBtn, color: '#fff', fontSize: 18, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontFamily: 'inherit', boxShadow: '0 4px 14px rgba(0,0,0,0.18)' }}
+                        className="app-fab"
+                        style={{ position: 'fixed', right: 'max(16px, calc(50% - 224px))', bottom: 'calc(92px + env(safe-area-inset-bottom, 0px))', height: 56, padding: '0 24px', borderRadius: 999, border: 'none', background: C.orangeBtn, color: '#fff', fontSize: 18, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontFamily: 'inherit', boxShadow: '0 4px 14px rgba(0,0,0,0.18)', zIndex: 4, touchAction: 'manipulation' }}
                     >
                         <IconPlus size={22} color="#fff" /> Request Pass
                     </button>

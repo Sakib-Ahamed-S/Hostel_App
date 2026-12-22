@@ -188,7 +188,7 @@ export const Profile = ({ student, onSignOut, onUpdateStudent, onOpenPayments, o
 
     return (
         <div style={S.scroll}>
-            <div style={{ padding: '20px 16px 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ padding: 'calc(20px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px))', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <h1 style={S.h1}>Student Profile</h1>
                 <button
                     aria-label={editing ? 'Stop editing' : 'Edit profile'}

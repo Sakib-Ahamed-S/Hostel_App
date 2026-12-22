@@ -86,7 +86,7 @@ export const QrScanner = ({ direction, onScanned, onClose }: Props) => {
 
     return (
         <div style={{ position: 'fixed', inset: 0, zIndex: 20, background: '#0f1117', display: 'flex', justifyContent: 'center' }}>
-            <div style={{ width: '100%', maxWidth: 440, display: 'flex', flexDirection: 'column', color: '#fff', paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+            <div style={{ width: '100%', maxWidth: 480, display: 'flex', flexDirection: 'column', color: '#fff', paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '18px 16px' }}>
                     <button aria-label="Close scanner" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#fff', padding: 6, minWidth: 44, minHeight: 44, touchAction: 'manipulation' }}>
                         <IconBack size={26} color="#fff" />

@@ -1,12 +1,24 @@
 import React, { useEffect, useState } from 'react';
-import { GatePass, PaymentCategory, PaymentStatus, PaymentTxn, Student } from '../types';
-import { C, S, formatTower } from '../theme';
-import { errorMessage, loadPasses, loadPayments, loadStudents, savePaymentTxn, saveStudentRecord, subscribeToTables, usernameExists } from '../store';
+import { GatePass, PassStatus, PaymentCategory, PaymentStatus, PaymentTxn, Student } from '../types';
+import { C, S, formatTower, toLocalInput } from '../theme';
+import {
+    adminDeletePass,
+    adminUpdatePassStatus,
+    errorMessage,
+    loadPasses,
+    loadPayments,
+    loadStudents,
+    savePaymentTxn,
+    saveStudentRecord,
+    subscribeToTables,
+    usernameExists,
+} from '../store';
 import { IconBack, IconCard, IconUser, IconUtensils } from './Icons';
 import { StatusPill } from './Requests';
 
 type Props = { onBack: () => void; onSignOut: () => void };
 type AdminTab = 'passes' | 'students' | 'fees';
+type PassFilter = 'All' | PassStatus;
 
 const emptyForm = { name: '', tower: '', room: '', bed: '', phone: '', usn: '', course: '', username: '', password: '' };
 const emptyFeeForm = { studentId: '', category: 'Hostel Fee' as PaymentCategory, label: 'Hostel Fee Payment', amount: '', status: 'Confirmed' as PaymentStatus, date: new Date().toISOString().slice(0, 10) };
@@ -14,6 +26,10 @@ const emptyFeeForm = { studentId: '', category: 'Hostel Fee' as PaymentCategory,
 export const AdminPanel = ({ onBack, onSignOut }: Props) => {
     const [tab, setTab] = useState<AdminTab>('passes');
     const [passes, setPasses] = useState<GatePass[]>([]);
+    const [passFilter, setPassFilter] = useState<PassFilter>('All');
+    const [busyPassId, setBusyPassId] = useState<string | null>(null);
+    const [passErr, setPassErr] = useState('');
+    const [passNotice, setPassNotice] = useState('');
     const [students, setStudents] = useState<Student[]>([]);
     const [payments, setPayments] = useState<PaymentTxn[]>([]);
     const [loading, setLoading] = useState(true);
@@ -54,11 +70,55 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    const filteredPasses = passes.filter((p) => {
-        if (!query.trim()) return true;
-        const q = query.trim().toLowerCase();
-        return p.studentName.toLowerCase().includes(q) || p.tower.toLowerCase().includes(q) || p.room.toLowerCase().includes(q);
-    });
+    const handleBack = () => {
+        if (tab !== 'passes') {
+            setTab('passes');
+            return;
+        }
+        onBack();
+    };
+
+    const updatePassStatus = async (p: GatePass, status: PassStatus) => {
+        if (status === 'Cancelled' && !window.confirm(`Cancel gate pass for ${p.studentName}?`)) return;
+        setPassErr('');
+        setPassNotice('');
+        setBusyPassId(p.id);
+        try {
+            const stamp = status === 'Approved' ? toLocalInput(new Date()) : null;
+            const updated = await adminUpdatePassStatus(p.id, status, stamp);
+            setPasses((prev) => prev.map((x) => (x.id === p.id ? updated : x)));
+            setPassNotice(status === 'Approved' ? `Approved gate pass for ${p.studentName}.` : `Cancelled gate pass for ${p.studentName}.`);
+        } catch (e) {
+            setPassErr(errorMessage(e));
+        } finally {
+            setBusyPassId(null);
+        }
+    };
+
+    const removePass = async (p: GatePass) => {
+        if (!window.confirm(`Permanently delete gate pass for ${p.studentName}? This cannot be undone.`)) return;
+        setPassErr('');
+        setPassNotice('');
+        setBusyPassId(p.id);
+        try {
+            await adminDeletePass(p.id);
+            setPasses((prev) => prev.filter((x) => x.id !== p.id));
+            setPassNotice(`Deleted gate pass for ${p.studentName}.`);
+        } catch (e) {
+            setPassErr(errorMessage(e));
+        } finally {
+            setBusyPassId(null);
+        }
+    };
+
+    const pendingCount = passes.filter((p) => p.status === 'Pending').length;
+    const filteredPasses = passes
+        .filter((p) => passFilter === 'All' || p.status === passFilter)
+        .filter((p) => {
+            if (!query.trim()) return true;
+            const q = query.trim().toLowerCase();
+            return p.studentName.toLowerCase().includes(q) || p.tower.toLowerCase().includes(q) || p.room.toLowerCase().includes(q);
+        });
 
     const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
 
@@ -191,13 +251,13 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
     const feeStudentPayments = payments.filter((p) => p.studentId === feeForm.studentId).sort((a, b) => b.date.localeCompare(a.date));
 
     return (
-        <div style={{ ...S.scroll, paddingBottom: 32 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '18px 16px' }}>
-                <button aria-label="Back" onClick={onBack} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 6, color: C.ink }}>
+        <div style={{ ...S.scroll, paddingBottom: 'calc(32px + env(safe-area-inset-bottom, 0px))' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 'calc(18px + env(safe-area-inset-top, 0px)) 16px 18px' }}>
+                <button aria-label="Back" onClick={handleBack} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 6, color: C.ink, minWidth: 40, minHeight: 40, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <IconBack size={26} />
                 </button>
                 <h1 style={{ ...S.h1, fontSize: 22, flex: 1 }}>Hostel admin</h1>
-                <button onClick={onSignOut} style={{ background: 'none', border: 'none', color: C.orange, fontWeight: 600, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit' }}>
+                <button onClick={onSignOut} style={{ background: 'none', border: 'none', color: C.orange, fontWeight: 600, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit', padding: '8px 4px' }}>
                     Sign out
                 </button>
             </div>
@@ -208,7 +268,7 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
                         <button
                             key={t}
                             onClick={() => setTab(t)}
-                            style={{ flex: 1, border: 'none', borderRadius: 999, padding: '10px 0', fontSize: 14, fontWeight: 600, fontFamily: 'inherit', cursor: 'pointer', background: tab === t ? C.orangeBtn : C.orangeSoft, color: tab === t ? '#fff' : '#3a2a22' }}
+                            style={{ flex: 1, border: 'none', borderRadius: 999, padding: '10px 4px', fontSize: 14, fontWeight: 600, fontFamily: 'inherit', cursor: 'pointer', background: tab === t ? C.orangeBtn : C.orangeSoft, color: tab === t ? '#fff' : '#3a2a22', whiteSpace: 'nowrap' }}
                         >
                             {t === 'passes' ? 'Gate passes' : t === 'students' ? 'Student logins' : 'Fees'}
                         </button>
@@ -231,41 +291,100 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
                 <p style={{ ...S.muted, padding: 24 }}>Loading...</p>
             ) : tab === 'passes' ? (
                 <div style={{ ...S.pad, marginTop: 16, display: 'grid', gap: 14 }}>
+                    <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
+                        {(['All', 'Pending', 'Approved', 'Cancelled'] as PassFilter[]).map((f) => {
+                            const on = passFilter === f;
+                            const label = f === 'Pending' && pendingCount > 0 ? `Pending (${pendingCount})` : f;
+                            return (
+                                <button
+                                    key={f}
+                                    onClick={() => setPassFilter(f)}
+                                    style={{ flex: '0 0 auto', border: 'none', borderRadius: 999, padding: '8px 16px', fontSize: 13, fontWeight: 600, fontFamily: 'inherit', cursor: 'pointer', background: on ? C.orangeBtn : C.orangeSoft, color: on ? '#fff' : '#3a2a22' }}
+                                >
+                                    {label}
+                                </button>
+                            );
+                        })}
+                    </div>
                     <input style={S.input} placeholder="Search by name, tower or room" value={query} onChange={(e) => setQuery(e.target.value)} />
+                    {passErr && (
+                        <div role="alert" style={{ padding: '10px 12px', background: C.redSoft, color: C.red, borderRadius: 12, fontSize: 14 }}>
+                            {passErr}
+                        </div>
+                    )}
+                    {passNotice && (
+                        <div role="status" style={{ padding: '10px 12px', background: C.greenSoft, color: C.green, borderRadius: 12, fontSize: 14 }}>
+                            {passNotice}
+                        </div>
+                    )}
                     <div style={{ fontSize: 13, color: C.muted }}>
                         {filteredPasses.length} of {passes.length} gate passes
                     </div>
                     {filteredPasses.length === 0 && <div style={{ ...S.card, textAlign: 'center', color: C.muted, padding: 28 }}>No gate passes match.</div>}
-                    {filteredPasses.map((p) => (
-                        <div key={p.id} style={{ ...S.card, borderRadius: 18 }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
-                                <div>
-                                    <div style={{ fontWeight: 700, fontSize: 16 }}>{p.studentName}</div>
-                                    <div style={{ color: C.muted, fontSize: 13 }}>
-                                        {formatTower(p.tower)} &bull; Room {p.room}
+                    {filteredPasses.map((p) => {
+                        const isBusy = busyPassId === p.id;
+                        const canApprove = p.status === 'Pending';
+                        const canCancel = (p.status === 'Pending' || p.status === 'Approved') && !p.checkedInAt;
+                        return (
+                            <div key={p.id} style={{ ...S.card, borderRadius: 18 }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
+                                    <div style={{ minWidth: 0 }}>
+                                        <div style={{ fontWeight: 700, fontSize: 16, wordBreak: 'break-word' }}>{p.studentName}</div>
+                                        <div style={{ color: C.muted, fontSize: 13 }}>
+                                            {formatTower(p.tower)} &bull; Room {p.room}
+                                        </div>
+                                    </div>
+                                    <StatusPill status={p.status} />
+                                </div>
+                                <div style={{ borderTop: `1px solid ${C.line}`, margin: '12px 0' }} />
+                                <div style={{ fontSize: 14, fontWeight: 600 }}>{p.type}</div>
+                                {p.destination && <div style={{ fontSize: 13, color: C.muted, marginTop: 2 }}>To: {p.destination}</div>}
+                                {p.reason && <div style={{ fontSize: 13, color: C.muted, marginTop: 2 }}>Reason: {p.reason}</div>}
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 10, fontSize: 13 }}>
+                                    <div>
+                                        <span style={S.muted}>Out</span>
+                                        <br />
+                                        {p.outAt.replace('T', ' ')}
+                                    </div>
+                                    <div>
+                                        <span style={S.muted}>Return</span>
+                                        <br />
+                                        {p.returnAt.replace('T', ' ')}
                                     </div>
                                 </div>
-                                <StatusPill status={p.status} />
-                            </div>
-                            <div style={{ borderTop: `1px solid ${C.line}`, margin: '12px 0' }} />
-                            <div style={{ fontSize: 14, fontWeight: 600 }}>{p.type}</div>
-                            {p.destination && <div style={{ fontSize: 13, color: C.muted, marginTop: 2 }}>To: {p.destination}</div>}
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 10, fontSize: 13 }}>
-                                <div>
-                                    <span style={S.muted}>Out</span>
-                                    <br />
-                                    {p.outAt.replace('T', ' ')}
+                                {p.approvedAt && <div style={{ fontSize: 12, color: C.green, marginTop: 8 }}>Approved {p.approvedAt.replace('T', ' ')}</div>}
+                                {p.checkedOutAt && <div style={{ fontSize: 12, color: C.muted, marginTop: 4 }}>Checked out {p.checkedOutAt.replace('T', ' ')}</div>}
+                                {p.checkedInAt && <div style={{ fontSize: 12, color: C.muted }}>Checked in {p.checkedInAt.replace('T', ' ')}</div>}
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12, paddingTop: 12, borderTop: `1px solid ${C.line}` }}>
+                                    {canApprove && (
+                                        <button
+                                            onClick={() => updatePassStatus(p, 'Approved')}
+                                            disabled={isBusy}
+                                            style={{ flex: '1 1 auto', border: 'none', background: C.green, color: '#fff', borderRadius: 999, padding: '8px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', opacity: isBusy ? 0.6 : 1, minHeight: 38 }}
+                                        >
+                                            {isBusy ? 'Saving...' : 'Approve'}
+                                        </button>
+                                    )}
+                                    {canCancel && (
+                                        <button
+                                            onClick={() => updatePassStatus(p, 'Cancelled')}
+                                            disabled={isBusy}
+                                            style={{ flex: '1 1 auto', border: `1.5px solid ${C.amber}`, background: '#fff', color: C.amber, borderRadius: 999, padding: '7px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', opacity: isBusy ? 0.6 : 1, minHeight: 38 }}
+                                        >
+                                            Cancel
+                                        </button>
+                                    )}
+                                    <button
+                                        onClick={() => removePass(p)}
+                                        disabled={isBusy}
+                                        style={{ flex: '1 1 auto', border: `1.5px solid ${C.red}`, background: '#fff', color: C.red, borderRadius: 999, padding: '7px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', opacity: isBusy ? 0.6 : 1, minHeight: 38 }}
+                                    >
+                                        Delete
+                                    </button>
                                 </div>
-                                <div>
-                                    <span style={S.muted}>Return</span>
-                                    <br />
-                                    {p.returnAt.replace('T', ' ')}
-                                </div>
                             </div>
-                            {p.checkedOutAt && <div style={{ fontSize: 12, color: C.muted, marginTop: 8 }}>Checked out {p.checkedOutAt.replace('T', ' ')}</div>}
-                            {p.checkedInAt && <div style={{ fontSize: 12, color: C.muted }}>Checked in {p.checkedInAt.replace('T', ' ')}</div>}
-                        </div>
-                    ))}
+                        );
+                    })}
                 </div>
             ) : tab === 'students' ? (
                 <div style={{ ...S.pad, marginTop: 16, display: 'grid', gap: 20 }}>

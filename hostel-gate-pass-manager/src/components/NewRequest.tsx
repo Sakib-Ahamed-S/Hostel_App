@@ -50,7 +50,7 @@ export const NewRequest = ({ student, onBack, onSubmit }: Props) => {
         setBusy(true);
         const stamp = toLocalInput(new Date());
         try {
-            // Warden approval is automatic: the pass is approved as soon as it is created.
+            // Every new gate pass starts as Pending until approved by the hostel admin.
             await onSubmit({
                 id: `gp-${Date.now()}`,
                 studentId: student.id,
@@ -63,9 +63,8 @@ export const NewRequest = ({ student, onBack, onSubmit }: Props) => {
                 emergencyContact: emergencyContact.trim(),
                 outAt,
                 returnAt,
-                status: 'Approved',
+                status: 'Pending',
                 createdAt: stamp,
-                approvedAt: stamp,
             });
         } catch (e) {
             setErr(e instanceof Error ? e.message : 'Could not submit the request.');
@@ -74,8 +73,8 @@ export const NewRequest = ({ student, onBack, onSubmit }: Props) => {
     };
 
     return (
-        <div style={{ ...S.scroll, paddingBottom: 32 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '18px 16px' }}>
+        <div style={{ ...S.scroll, paddingBottom: 'calc(32px + env(safe-area-inset-bottom, 0px))' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 'calc(18px + env(safe-area-inset-top, 0px)) 16px 18px' }}>
                 <button aria-label="Back" onClick={onBack} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 6, color: C.ink }}>
                     <IconBack size={26} />
                 </button>

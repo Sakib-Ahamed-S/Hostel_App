@@ -101,9 +101,9 @@ export const Laundry = ({ student, onBack }: Props) => {
 
     return (
         <div style={S.scroll}>
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '18px 16px' }}>
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'calc(18px + env(safe-area-inset-top, 0px)) 16px 18px' }}>
                 {onBack && (
-                    <button aria-label="Back" onClick={onBack} style={{ position: 'absolute', left: 12, background: 'none', border: 'none', cursor: 'pointer', padding: 6, color: C.ink }}>
+                    <button aria-label="Back" onClick={onBack} style={{ position: 'absolute', left: 12, bottom: 10, background: 'none', border: 'none', cursor: 'pointer', padding: 6, color: C.ink }}>
                         <IconBack size={26} />
                     </button>
                 )}
@@ -111,7 +111,7 @@ export const Laundry = ({ student, onBack }: Props) => {
                 <button
                     aria-label="Refresh"
                     onClick={refresh}
-                    style={{ position: 'absolute', right: 12, background: 'none', border: 'none', cursor: 'pointer', padding: 6, color: C.orange }}
+                    style={{ position: 'absolute', right: 12, bottom: 10, background: 'none', border: 'none', cursor: 'pointer', padding: 6, color: C.orange }}
                 >
                     <IconRefresh size={22} />
                 </button>

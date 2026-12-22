@@ -43,7 +43,7 @@ export const Payments = ({ student }: Props) => {
 
     return (
         <div style={S.scroll}>
-            <div style={{ padding: '20px 16px 0' }}>
+            <div style={{ padding: 'calc(20px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px))' }}>
                 <h1 style={S.h1}>Payments</h1>
             </div>
             <div style={{ ...S.pad, marginTop: 16, display: 'grid', gap: 18 }}>

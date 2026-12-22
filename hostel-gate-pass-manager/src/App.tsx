@@ -3,6 +3,7 @@ import { Complaint, GatePass, Student, VisitorPass } from './types';
 import {
     adminSignOut,
     errorMessage,
+    hasAdminSession,
     loadComplaints,
     loadPasses,
     loadSessionStudentId,
@@ -148,23 +149,23 @@ const App = () => {
 
     if (!bootstrapped) {
         return (
-            <div style={S.shell}>
-                <div style={S.phone}>
-                    <p style={{ ...S.muted, padding: 24 }}>Loading...</p>
+            <div className="app-shell" style={S.shell}>
+                <div className="app-phone" style={S.phone}>
+                    <p style={{ ...S.muted, padding: 'calc(24px + env(safe-area-inset-top, 0px)) 24px 24px' }}>Loading...</p>
                 </div>
             </div>
         );
     }
 
     if (authView === 'admin') {
-        const leaveAdmin = () => {
+        const signOutAdmin = () => {
             void adminSignOut();
             setAuthView('signIn');
         };
         return (
-            <div style={S.shell}>
-                <div style={S.phone}>
-                    <AdminPanel onBack={leaveAdmin} onSignOut={leaveAdmin} />
+            <div className="app-shell" style={S.shell}>
+                <div className="app-phone" style={S.phone}>
+                    <AdminPanel onBack={() => setAuthView('signIn')} onSignOut={signOutAdmin} />
                 </div>
             </div>
         );
@@ -172,12 +173,12 @@ const App = () => {
 
     if (!student) {
         return (
-            <div style={S.shell}>
-                <div style={S.phone}>
+            <div className="app-shell" style={S.shell}>
+                <div className="app-phone" style={S.phone}>
                     {authView === 'adminLogin' ? (
                         <AdminLogin onBack={() => setAuthView('signIn')} onSuccess={() => setAuthView('admin')} />
                     ) : (
-                        <SignIn onSignIn={signIn} onAdmin={() => setAuthView('adminLogin')} />
+                        <SignIn onSignIn={signIn} onAdmin={() => setAuthView(hasAdminSession() ? 'admin' : 'adminLogin')} />
                     )}
                 </div>
             </div>
@@ -288,8 +289,8 @@ const App = () => {
     const showNav = screen.name === 'tab';
 
     return (
-        <div style={S.shell}>
-            <div style={S.phone}>
+        <div className="app-shell" style={S.shell}>
+            <div className="app-phone" style={S.phone}>
                 {error && (
                     <div role="alert" style={{ margin: 12, padding: '10px 12px', background: C.redSoft, color: C.red, borderRadius: 12, display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
                         <span>{error}</span>

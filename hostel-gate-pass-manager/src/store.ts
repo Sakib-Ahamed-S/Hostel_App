@@ -343,6 +343,10 @@ export async function verifyAdminLogin(username: string, password: string): Prom
     return false;
 }
 
+export function hasAdminSession(): boolean {
+    return Boolean(getAdminToken());
+}
+
 export async function adminSignOut(): Promise<void> {
     const token = getAdminToken();
     setAdminToken(null);
@@ -370,6 +374,33 @@ export async function loadPasses(): Promise<GatePass[]> {
 export async function savePass(p: GatePass): Promise<void> {
     const sb = getSupabaseClient();
     const { error } = await sb.from(TABLE_PASSES).upsert(toGatePassRow(p), { onConflict: 'id' });
+    throwIfError(error);
+}
+
+export async function adminUpdatePassStatus(
+    passId: string,
+    status: PassStatus,
+    approvedAt?: string | null
+): Promise<GatePass> {
+    const sb = getSupabaseClient();
+    const token = getAdminToken();
+    const { data, error } = await sb.rpc('admin_update_pass_status', {
+        p_admin_token: token,
+        p_pass_id: passId,
+        p_status: status,
+        p_approved_at: approvedAt ?? null,
+    });
+    throwIfError(error);
+    return fromGatePassRow(data as GatePassRow);
+}
+
+export async function adminDeletePass(passId: string): Promise<void> {
+    const sb = getSupabaseClient();
+    const token = getAdminToken();
+    const { error } = await sb.rpc('admin_delete_pass', {
+        p_admin_token: token,
+        p_pass_id: passId,
+    });
     throwIfError(error);
 }
 

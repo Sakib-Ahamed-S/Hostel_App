@@ -27,19 +27,19 @@ export const C = {
 export const FONT = '"Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 
 export const S: Record<string, React.CSSProperties> = {
-    shell: { minHeight: '100dvh', background: '#e9eaf2', display: 'flex', justifyContent: 'center', fontFamily: FONT, color: C.ink },
-    phone: { width: '100%', maxWidth: 440, minHeight: '100dvh', background: C.bg, position: 'relative', display: 'flex', flexDirection: 'column' },
+    shell: { minHeight: '100dvh', width: '100%', background: '#e9eaf2', display: 'flex', justifyContent: 'center', fontFamily: FONT, color: C.ink },
+    phone: { width: '100%', maxWidth: 480, minHeight: '100dvh', background: C.bg, position: 'relative', display: 'flex', flexDirection: 'column', overflowX: 'hidden' },
     scroll: { flex: 1, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'calc(96px + env(safe-area-inset-bottom, 0px))' },
-    pad: { padding: '0 16px' },
+    pad: { paddingLeft: 'max(16px, env(safe-area-inset-left, 0px))', paddingRight: 'max(16px, env(safe-area-inset-right, 0px))' },
     h1: { fontSize: 24, fontWeight: 700, margin: 0 },
     h2: { fontSize: 20, fontWeight: 600, margin: '0 0 12px' },
     muted: { color: C.muted, fontSize: 13 },
     card: { background: C.surface, border: `1px solid ${C.line}`, borderRadius: 16, padding: 16 },
     label: { display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 },
-    input: { width: '100%', boxSizing: 'border-box', height: 44, padding: '0 12px', border: '1px solid #aeb1c2', borderRadius: 12, fontSize: 15, fontFamily: FONT, color: C.ink, background: '#fff' },
-    textarea: { width: '100%', boxSizing: 'border-box', minHeight: 72, padding: 12, border: '1px solid #aeb1c2', borderRadius: 12, fontSize: 15, fontFamily: FONT, color: C.ink, background: '#fff', resize: 'vertical' },
-    btn: { height: 48, width: '100%', borderRadius: 999, border: 'none', background: C.orangeBtn, color: '#fff', fontSize: 16, fontWeight: 600, cursor: 'pointer', fontFamily: FONT, touchAction: 'manipulation' },
-    btnOutline: { height: 48, width: '100%', borderRadius: 999, border: `1.5px solid ${C.orangeBtn}`, background: '#fff', color: '#c2410c', fontSize: 16, fontWeight: 600, cursor: 'pointer', fontFamily: FONT, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, touchAction: 'manipulation' },
+    input: { width: '100%', boxSizing: 'border-box', minHeight: 46, padding: '0 12px', border: '1px solid #aeb1c2', borderRadius: 12, fontSize: 16, fontFamily: FONT, color: C.ink, background: '#fff' },
+    textarea: { width: '100%', boxSizing: 'border-box', minHeight: 72, padding: 12, border: '1px solid #aeb1c2', borderRadius: 12, fontSize: 16, fontFamily: FONT, color: C.ink, background: '#fff', resize: 'vertical' },
+    btn: { minHeight: 48, width: '100%', borderRadius: 999, border: 'none', background: C.orangeBtn, color: '#fff', fontSize: 16, fontWeight: 600, cursor: 'pointer', fontFamily: FONT, touchAction: 'manipulation' },
+    btnOutline: { minHeight: 48, width: '100%', borderRadius: 999, border: `1.5px solid ${C.orangeBtn}`, background: '#fff', color: '#c2410c', fontSize: 16, fontWeight: 600, cursor: 'pointer', fontFamily: FONT, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, touchAction: 'manipulation' },
 };
 
 export function pad2(n: number): string {

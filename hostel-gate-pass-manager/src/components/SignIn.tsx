@@ -38,8 +38,8 @@ export const SignIn = ({ onSignIn, onAdmin }: Props) => {
     };
 
     return (
-        <div style={{ ...S.scroll, paddingBottom: 24 }}>
-            <div style={{ background: C.peach, padding: '48px 20px 28px', borderRadius: '0 0 40px 40px' }}>
+        <div style={{ ...S.scroll, paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))' }}>
+            <div style={{ background: C.peach, padding: 'calc(48px + env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) 28px max(20px, env(safe-area-inset-left, 0px))', borderRadius: '0 0 40px 40px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', color: C.ink }}>
                     <Logo size={56} />
                 </div>

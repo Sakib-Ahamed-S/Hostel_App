@@ -5,8 +5,12 @@ const config: CapacitorConfig = {
     appName: 'My Poshtell',
     webDir: 'dist',
     server: {
-        // HTTPS scheme is required inside Android WebView for getUserMedia camera access (QR scanner)
+        // HTTPS scheme is required inside mobile WebViews for getUserMedia camera access (QR scanner)
         androidScheme: 'https',
+    },
+    ios: {
+        // CSS env(safe-area-inset-*) handles iPhone notch, Dynamic Island, and Home indicator directly
+        contentInset: 'never',
     },
 };
 

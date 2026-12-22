@@ -80,7 +80,7 @@ export const MessMenu = ({ onBack, initialDayIndex }: Props) => {
 
     return (
         <div style={{ ...S.scroll, paddingBottom: 32 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '18px 16px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 'calc(18px + env(safe-area-inset-top, 0px)) 16px 18px' }}>
                 <button aria-label="Back" onClick={onBack} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 6, color: C.ink }}>
                     <IconBack size={26} />
                 </button>
