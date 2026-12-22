@@ -25,6 +25,7 @@ export type Student = {
     moveInDate: string;
     moveOutDate: string;
     photoDataUrl: string;
+    autoApprove?: boolean;
 };
 
 export type PassStatus = 'Pending' | 'Approved' | 'Rejected' | 'Cancelled';

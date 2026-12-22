@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { GatePass, PassType, Student } from '../types';
+import { loadStudentById } from '../store';
 import { C, S, toLocalInput } from '../theme';
 import { IconBack } from './Icons';
 
@@ -50,7 +51,14 @@ export const NewRequest = ({ student, onBack, onSubmit }: Props) => {
         setBusy(true);
         const stamp = toLocalInput(new Date());
         try {
-            // Every new gate pass starts as Pending until approved by the hostel admin.
+            // Re-check latest profile flag so admin toggles take effect immediately.
+            let autoApprove = Boolean(student.autoApprove);
+            try {
+                const fresh = await loadStudentById(student.id);
+                if (fresh) autoApprove = Boolean(fresh.autoApprove);
+            } catch {
+                /* fall back to signed-in profile value */
+            }
             await onSubmit({
                 id: `gp-${Date.now()}`,
                 studentId: student.id,
@@ -63,8 +71,9 @@ export const NewRequest = ({ student, onBack, onSubmit }: Props) => {
                 emergencyContact: emergencyContact.trim(),
                 outAt,
                 returnAt,
-                status: 'Pending',
+                status: autoApprove ? 'Approved' : 'Pending',
                 createdAt: stamp,
+                ...(autoApprove ? { approvedAt: stamp } : {}),
             });
         } catch (e) {
             setErr(e instanceof Error ? e.message : 'Could not submit the request.');

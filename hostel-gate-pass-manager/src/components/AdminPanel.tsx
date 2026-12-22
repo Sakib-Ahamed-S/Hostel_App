@@ -3,6 +3,7 @@ import { GatePass, PassStatus, PaymentCategory, PaymentStatus, PaymentTxn, Stude
 import { C, S, formatTower, toLocalInput } from '../theme';
 import {
     adminDeletePass,
+    adminSetStudentAutoApprove,
     adminUpdatePassStatus,
     errorMessage,
     loadPasses,
@@ -31,6 +32,10 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
     const [passErr, setPassErr] = useState('');
     const [passNotice, setPassNotice] = useState('');
     const [students, setStudents] = useState<Student[]>([]);
+    const [newAutoApprove, setNewAutoApprove] = useState(false);
+    const [busyStudentId, setBusyStudentId] = useState<string | null>(null);
+    const [studentErr, setStudentErr] = useState('');
+    const [studentNotice, setStudentNotice] = useState('');
     const [payments, setPayments] = useState<PaymentTxn[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -169,15 +174,33 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
                 moveInDate: '',
                 moveOutDate: '',
                 photoDataUrl: '',
+                autoApprove: newAutoApprove,
             };
             await saveStudentRecord(student);
             setForm(emptyForm);
-            setNotice(`Login created. Share with the student: username "${student.username}".`);
+            setNewAutoApprove(false);
+            setNotice(`Login created. Share with the student: username "${student.username}".${student.autoApprove ? ' Auto-approve is ON.' : ''}`);
             await refresh();
         } catch (e) {
             setFormErr(e instanceof Error ? e.message : 'Could not create the login.');
         } finally {
             setCreating(false);
+        }
+    };
+
+    const toggleAutoApprove = async (student: Student) => {
+        const next = !student.autoApprove;
+        setStudentErr('');
+        setStudentNotice('');
+        setBusyStudentId(student.id);
+        try {
+            const updated = await adminSetStudentAutoApprove(student.id, next);
+            setStudents((prev) => prev.map((s) => (s.id === student.id ? updated : s)));
+            setStudentNotice(`Auto-approve turned ${next ? 'ON' : 'OFF'} for ${student.name || student.username}.`);
+        } catch (e) {
+            setStudentErr(errorMessage(e));
+        } finally {
+            setBusyStudentId(null);
         }
     };
 
@@ -435,6 +458,17 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
                                     <input style={S.input} value={form.password} onChange={set('password')} />
                                 </div>
                             </div>
+                            <label
+                                style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 12, background: newAutoApprove ? C.greenSoft : C.bg, border: `1px solid ${newAutoApprove ? C.greenLine : C.line}`, cursor: 'pointer', fontSize: 14, fontWeight: 500, color: C.ink }}
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={newAutoApprove}
+                                    onChange={(e) => setNewAutoApprove(e.target.checked)}
+                                    style={{ width: 18, height: 18, accentColor: C.green, flex: '0 0 auto' }}
+                                />
+                                <span>Auto-approve gate passes (no manual approval required)</span>
+                            </label>
                             {formErr && <div role="alert" style={{ padding: '10px 12px', background: C.redSoft, color: C.red, borderRadius: 12, fontSize: 14 }}>{formErr}</div>}
                             {notice && <div role="status" style={{ padding: '10px 12px', background: C.greenSoft, color: C.green, borderRadius: 12, fontSize: 14 }}>{notice}</div>}
                             <button style={{ ...S.btn, opacity: creating ? 0.6 : 1 }} onClick={createLogin} disabled={creating}>
@@ -445,26 +479,71 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
 
                     <section>
                         <h2 style={{ ...S.h2, fontSize: 18 }}>Existing logins ({students.length})</h2>
+                        {studentErr && (
+                            <div role="alert" style={{ marginBottom: 10, padding: '10px 12px', background: C.redSoft, color: C.red, borderRadius: 12, fontSize: 14 }}>
+                                {studentErr}
+                            </div>
+                        )}
+                        {studentNotice && (
+                            <div role="status" style={{ marginBottom: 10, padding: '10px 12px', background: C.greenSoft, color: C.green, borderRadius: 12, fontSize: 14 }}>
+                                {studentNotice}
+                            </div>
+                        )}
                         <div style={{ display: 'grid', gap: 10 }}>
-                            {students.map((s) => (
-                                <div key={s.id} style={{ ...S.card, borderRadius: 16, display: 'flex', alignItems: 'center', gap: 12 }}>
-                                    <div aria-hidden="true" style={{ width: 40, height: 40, borderRadius: '50%', background: C.orangeSoft, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: '0 0 auto' }}>
-                                        <IconUser size={20} color="#b4492a" />
-                                    </div>
-                                    <div style={{ flex: 1, minWidth: 0 }}>
-                                        <div style={{ fontWeight: 700 }}>{s.name || s.username}</div>
-                                        <div style={{ color: C.muted, fontSize: 13 }}>
-                                            {formatTower(s.tower)} &bull; Room {s.room} &bull; @{s.username}
+                            {students.map((s) => {
+                                const autoOn = Boolean(s.autoApprove);
+                                const isBusy = busyStudentId === s.id;
+                                return (
+                                    <div key={s.id} style={{ ...S.card, borderRadius: 16 }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                            <div aria-hidden="true" style={{ width: 40, height: 40, borderRadius: '50%', background: C.orangeSoft, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: '0 0 auto' }}>
+                                                <IconUser size={20} color="#b4492a" />
+                                            </div>
+                                            <div style={{ flex: 1, minWidth: 0 }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                                    <span style={{ fontWeight: 700, wordBreak: 'break-word' }}>{s.name || s.username}</span>
+                                                    {autoOn && (
+                                                        <span style={{ background: C.greenSoft, color: C.green, fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999 }}>
+                                                            Auto-approve
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div style={{ color: C.muted, fontSize: 13 }}>
+                                                    {formatTower(s.tower)} &bull; Room {s.room} &bull; @{s.username}
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12, paddingTop: 10, borderTop: `1px solid ${C.line}` }}>
+                                            <button
+                                                onClick={() => toggleAutoApprove(s)}
+                                                disabled={isBusy}
+                                                style={{
+                                                    flex: '1 1 auto',
+                                                    border: `1.5px solid ${autoOn ? C.green : '#aeb1c2'}`,
+                                                    background: autoOn ? C.greenSoft : '#fff',
+                                                    color: autoOn ? C.green : C.muted,
+                                                    borderRadius: 999,
+                                                    padding: '6px 12px',
+                                                    fontSize: 12,
+                                                    fontWeight: 600,
+                                                    cursor: 'pointer',
+                                                    fontFamily: 'inherit',
+                                                    opacity: isBusy ? 0.6 : 1,
+                                                    minHeight: 34,
+                                                }}
+                                            >
+                                                {isBusy ? 'Saving...' : autoOn ? 'Auto-approve: ON' : 'Auto-approve: OFF'}
+                                            </button>
+                                            <button
+                                                onClick={() => resetPassword(s)}
+                                                style={{ flex: '1 1 auto', border: `1.5px solid ${C.orangeBtn}`, background: '#fff', color: '#c2410c', borderRadius: 999, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', minHeight: 34 }}
+                                            >
+                                                Reset password
+                                            </button>
                                         </div>
                                     </div>
-                                    <button
-                                        onClick={() => resetPassword(s)}
-                                        style={{ border: `1.5px solid ${C.orangeBtn}`, background: '#fff', color: '#c2410c', borderRadius: 999, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', flex: '0 0 auto' }}
-                                    >
-                                        Reset password
-                                    </button>
-                                </div>
-                            ))}
+                                );
+                            })}
                             {students.length === 0 && <div style={{ ...S.card, textAlign: 'center', color: C.muted, padding: 28 }}>No student logins yet.</div>}
                         </div>
                     </section>

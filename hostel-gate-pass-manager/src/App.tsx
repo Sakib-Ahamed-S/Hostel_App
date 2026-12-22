@@ -67,10 +67,17 @@ const App = () => {
             setError('');
         }
         try {
-            const [p, c, v] = await Promise.all([loadPasses(), loadComplaints(), loadVisitorPasses()]);
+            const sessionId = loadSessionStudentId();
+            const [p, c, v, freshStudent] = await Promise.all([
+                loadPasses(),
+                loadComplaints(),
+                loadVisitorPasses(),
+                sessionId ? loadStudentById(sessionId).catch(() => null) : Promise.resolve(null),
+            ]);
             setPasses(p);
             setComplaints(c);
             setVisitorPasses(v);
+            if (freshStudent) setStudent(freshStudent);
         } catch (e) {
             if (!silent) setError(errorMessage(e));
         } finally {
@@ -93,7 +100,7 @@ const App = () => {
             setBootstrapped(true);
             await refresh();
         })();
-        return subscribeToTables('student-app-sync', ['gate_passes', 'complaints', 'visitor_passes'], () => {
+        return subscribeToTables('student-app-sync', ['gate_passes', 'complaints', 'visitor_passes', 'students'], () => {
             void refresh(true);
         });
     }, [refresh]);

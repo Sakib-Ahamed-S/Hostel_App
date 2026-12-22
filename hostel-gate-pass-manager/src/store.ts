@@ -67,6 +67,9 @@ export function errorMessage(e: unknown): string {
         const msg = (e as { message?: unknown }).message;
         const code = 'code' in e ? String((e as { code?: unknown }).code || '') : '';
         if (code === '23505') return 'That username or record already exists. Choose another.';
+        if (code === 'PGRST202' && typeof msg === 'string' && msg.includes('admin_set_student_auto_approve')) {
+            return 'Run supabase/add_auto_approve.sql in your Supabase SQL Editor to enable Auto-approve.';
+        }
         if (code === 'PGRST202' && typeof msg === 'string' && msg.includes('admin_')) {
             return 'Run supabase/update_admin_pass_actions.sql in your Supabase SQL Editor to enable Approve, Cancel, and Delete.';
         }
@@ -109,6 +112,7 @@ type StudentRow = {
     move_in_date: string;
     move_out_date: string;
     photo_data_url: string;
+    auto_approve?: boolean;
 };
 
 type GatePassRow = {
@@ -216,6 +220,7 @@ function fromStudentRow(r: StudentRow): Student {
         moveInDate: r.move_in_date || '',
         moveOutDate: r.move_out_date || '',
         photoDataUrl: r.photo_data_url || '',
+        autoApprove: Boolean(r.auto_approve),
     };
 }
 
@@ -443,12 +448,24 @@ export async function saveStudentRecord(s: Student): Promise<void> {
         return;
     }
 
-    // Profile-only update (name, phone, KYC details, photo) — never touches credentials.
-    const { password: _unused, ...profile } = s;
+    // Profile-only update (name, phone, KYC details, photo) — never touches credentials or auto-approve.
+    const { password: _unused, autoApprove: _unusedAuto, ...profile } = s;
     const { error } = await sb.rpc('update_student_profile', {
         p_student: profile,
     });
     throwIfError(error);
+}
+
+export async function adminSetStudentAutoApprove(studentId: string, autoApprove: boolean): Promise<Student> {
+    const sb = getSupabaseClient();
+    const token = getAdminToken();
+    const { data, error } = await sb.rpc('admin_set_student_auto_approve', {
+        p_admin_token: token,
+        p_student_id: studentId.trim().toLowerCase(),
+        p_auto_approve: autoApprove,
+    });
+    throwIfError(error);
+    return fromStudentRow(data as StudentRow);
 }
 
 export async function findStudent(username: string, password: string): Promise<Student | null> {

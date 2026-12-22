@@ -85,6 +85,7 @@ create table if not exists public.students (
     move_in_date text not null default '',
     move_out_date text not null default '',
     photo_data_url text not null default '',
+    auto_approve boolean not null default false,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
 );
@@ -480,7 +481,7 @@ begin
         gender, blood_group, dob, email, aadhaar_number,
         parent_name, parent_mobile, parent_email, local_guardian,
         emergency_contact, address, agreement_start, agreement_end,
-        move_in_date, move_out_date, photo_data_url
+        move_in_date, move_out_date, photo_data_url, auto_approve
     ) values (
         v_id,
         v_username,
@@ -506,7 +507,8 @@ begin
         coalesce(p_student->>'agreementEnd', ''),
         coalesce(p_student->>'moveInDate', ''),
         coalesce(p_student->>'moveOutDate', ''),
-        coalesce(p_student->>'photoDataUrl', '')
+        coalesce(p_student->>'photoDataUrl', ''),
+        coalesce((p_student->>'autoApprove')::boolean, false)
     )
     on conflict (id) do update set
         username = excluded.username,
@@ -532,7 +534,11 @@ begin
         agreement_end = excluded.agreement_end,
         move_in_date = excluded.move_in_date,
         move_out_date = excluded.move_out_date,
-        photo_data_url = excluded.photo_data_url
+        photo_data_url = excluded.photo_data_url,
+        auto_approve = case
+            when p_student ? 'autoApprove' then coalesce((p_student->>'autoApprove')::boolean, false)
+            else public.students.auto_approve
+        end
     returning * into v_row;
 
     if p_password is not null and p_password <> '' then
@@ -749,6 +755,38 @@ grant execute on function public.admin_update_pass_status(uuid, text, text, text
 
 revoke all on function public.admin_delete_pass(uuid, text) from public;
 grant execute on function public.admin_delete_pass(uuid, text) to anon, authenticated;
+
+-- Admin-only: enable or disable automatic gate pass approval for a student
+create or replace function public.admin_set_student_auto_approve(
+    p_admin_token uuid,
+    p_student_id text,
+    p_auto_approve boolean
+)
+returns public.students
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_row public.students;
+begin
+    perform public.assert_valid_admin_session(p_admin_token);
+
+    update public.students
+       set auto_approve = coalesce(p_auto_approve, false)
+     where id = lower(trim(coalesce(p_student_id, '')))
+    returning * into v_row;
+
+    if not found then
+        raise exception 'Student account not found.' using errcode = 'P0002';
+    end if;
+
+    return v_row;
+end;
+$$;
+
+revoke all on function public.admin_set_student_auto_approve(uuid, text, boolean) from public;
+grant execute on function public.admin_set_student_auto_approve(uuid, text, boolean) to anon, authenticated;
 
 -- =============================================================================
 -- 4. ROW LEVEL SECURITY (RLS) ON OPERATIONAL TABLES
