@@ -128,4 +128,13 @@ export type VisitorPass = {
     createdAt: string; // ISO datetime
 };
 
+export type AppConfig = {
+    id: string;
+    minVersionCode: number;
+    latestVersionCode: number;
+    latestVersionName: string;
+    downloadUrl: string;
+    updateMessage: string;
+};
+
 export type Tab = 'home' | 'book';

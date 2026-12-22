@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Complaint, GatePass, Student, VisitorPass } from './types';
+import { AppConfig, Complaint, GatePass, Student, VisitorPass } from './types';
 import {
     adminSignOut,
     errorMessage,
     hasAdminSession,
+    loadAppConfig,
     loadComplaints,
     loadPasses,
     loadSessionStudentId,
@@ -17,6 +18,7 @@ import {
     seedDemoDataIfNeeded,
     subscribeToTables,
 } from './store';
+import { APP_VERSION_CODE, isNativeMobileApp } from './appVersion';
 import { C, S } from './theme';
 import { SignIn } from './components/SignIn';
 import { AdminLogin } from './components/AdminLogin';
@@ -34,6 +36,7 @@ import { Legal } from './components/Legal';
 import { Settings } from './components/Settings';
 import { MessMenu } from './components/MessMenu';
 import { BottomNav, NavId } from './components/BottomNav';
+import { UpdateModal } from './components/UpdateModal';
 
 type Screen =
     | { name: 'tab' }
@@ -60,6 +63,8 @@ const App = () => {
     const [visitorPasses, setVisitorPasses] = useState<VisitorPass[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
+    const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
+    const [dismissedUpdateCode, setDismissedUpdateCode] = useState<number>(0);
 
     const refresh = useCallback(async (silent = false) => {
         if (!silent) {
@@ -68,16 +73,18 @@ const App = () => {
         }
         try {
             const sessionId = loadSessionStudentId();
-            const [p, c, v, freshStudent] = await Promise.all([
+            const [p, c, v, freshStudent, cfg] = await Promise.all([
                 loadPasses(),
                 loadComplaints(),
                 loadVisitorPasses(),
                 sessionId ? loadStudentById(sessionId).catch(() => null) : Promise.resolve(null),
+                loadAppConfig(),
             ]);
             setPasses(p);
             setComplaints(c);
             setVisitorPasses(v);
             if (freshStudent) setStudent(freshStudent);
+            if (cfg) setAppConfig(cfg);
         } catch (e) {
             if (!silent) setError(errorMessage(e));
         } finally {
@@ -100,7 +107,7 @@ const App = () => {
             setBootstrapped(true);
             await refresh();
         })();
-        return subscribeToTables('student-app-sync', ['gate_passes', 'complaints', 'visitor_passes', 'students'], () => {
+        return subscribeToTables('student-app-sync', ['gate_passes', 'complaints', 'visitor_passes', 'students', 'app_config'], () => {
             void refresh(true);
         });
     }, [refresh]);
@@ -182,6 +189,24 @@ const App = () => {
         );
     }
 
+    const nativeApp = isNativeMobileApp();
+    const needsMandatoryUpdate = Boolean(nativeApp && appConfig && APP_VERSION_CODE < appConfig.minVersionCode);
+    const needsOptionalUpdate = Boolean(
+        nativeApp &&
+            appConfig &&
+            !needsMandatoryUpdate &&
+            APP_VERSION_CODE < appConfig.latestVersionCode &&
+            dismissedUpdateCode < appConfig.latestVersionCode
+    );
+    const updateModal =
+        appConfig && (needsMandatoryUpdate || needsOptionalUpdate) ? (
+            <UpdateModal
+                config={appConfig}
+                mandatory={needsMandatoryUpdate}
+                onDismiss={() => setDismissedUpdateCode(appConfig.latestVersionCode)}
+            />
+        ) : null;
+
     if (!student) {
         return (
             <div className="app-shell" style={S.shell}>
@@ -189,7 +214,10 @@ const App = () => {
                     {authView === 'adminLogin' ? (
                         <AdminLogin onBack={() => setAuthView('signIn')} onSuccess={() => setAuthView('admin')} />
                     ) : (
-                        <SignIn onSignIn={signIn} onAdmin={() => setAuthView(hasAdminSession() ? 'admin' : 'adminLogin')} />
+                        <>
+                            <SignIn onSignIn={signIn} onAdmin={() => setAuthView(hasAdminSession() ? 'admin' : 'adminLogin')} />
+                            {updateModal}
+                        </>
                     )}
                 </div>
             </div>
@@ -312,6 +340,7 @@ const App = () => {
                 )}
                 {body}
                 {showNav && <BottomNav active={nav} onChange={goTab} />}
+                {updateModal}
             </div>
         </div>
     );

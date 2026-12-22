@@ -3,9 +3,11 @@ import { GatePass, PassStatus, PaymentCategory, PaymentStatus, PaymentTxn, Stude
 import { C, S, formatTower, toLocalInput } from '../theme';
 import {
     adminDeletePass,
+    adminSaveAppConfig,
     adminSetStudentAutoApprove,
     adminUpdatePassStatus,
     errorMessage,
+    loadAppConfig,
     loadPasses,
     loadPayments,
     loadStudents,
@@ -14,15 +16,23 @@ import {
     subscribeToTables,
     usernameExists,
 } from '../store';
+import { APP_VERSION_CODE, APP_VERSION_NAME } from '../appVersion';
 import { IconBack, IconCard, IconUser, IconUtensils } from './Icons';
 import { StatusPill } from './Requests';
 
 type Props = { onBack: () => void; onSignOut: () => void };
-type AdminTab = 'passes' | 'students' | 'fees';
+type AdminTab = 'passes' | 'students' | 'fees' | 'updates';
 type PassFilter = 'All' | PassStatus;
 
 const emptyForm = { name: '', tower: '', room: '', bed: '', phone: '', usn: '', course: '', username: '', password: '' };
 const emptyFeeForm = { studentId: '', category: 'Hostel Fee' as PaymentCategory, label: 'Hostel Fee Payment', amount: '', status: 'Confirmed' as PaymentStatus, date: new Date().toISOString().slice(0, 10) };
+const emptyUpdateForm = {
+    minVersionCode: '1',
+    latestVersionCode: String(APP_VERSION_CODE),
+    latestVersionName: APP_VERSION_NAME,
+    downloadUrl: 'https://github.com/Sakib-Ahamed-S/Hostel_App/releases/latest',
+    updateMessage: 'A new version of My Poshtell is available. Please update to get the latest features and fixes.',
+};
 
 export const AdminPanel = ({ onBack, onSignOut }: Props) => {
     const [tab, setTab] = useState<AdminTab>('passes');
@@ -37,6 +47,10 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
     const [studentErr, setStudentErr] = useState('');
     const [studentNotice, setStudentNotice] = useState('');
     const [payments, setPayments] = useState<PaymentTxn[]>([]);
+    const [updateForm, setUpdateForm] = useState(emptyUpdateForm);
+    const [savingUpdate, setSavingUpdate] = useState(false);
+    const [updateErr, setUpdateErr] = useState('');
+    const [updateNotice, setUpdateNotice] = useState('');
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [query, setQuery] = useState('');
@@ -56,10 +70,19 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
             setError('');
         }
         try {
-            const [p, s, pay] = await Promise.all([loadPasses(), loadStudents(), loadPayments()]);
+            const [p, s, pay, cfg] = await Promise.all([loadPasses(), loadStudents(), loadPayments(), loadAppConfig()]);
             setPasses(p);
             setStudents(s.sort((a, b) => a.name.localeCompare(b.name)));
             setPayments(pay);
+            if (cfg && !silent) {
+                setUpdateForm({
+                    minVersionCode: String(cfg.minVersionCode),
+                    latestVersionCode: String(cfg.latestVersionCode),
+                    latestVersionName: cfg.latestVersionName,
+                    downloadUrl: cfg.downloadUrl,
+                    updateMessage: cfg.updateMessage,
+                });
+            }
         } catch (e) {
             if (!silent) setError(errorMessage(e));
         } finally {
@@ -69,7 +92,7 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
 
     useEffect(() => {
         refresh();
-        return subscribeToTables('admin-panel-sync', ['gate_passes', 'students', 'payments'], () => {
+        return subscribeToTables('admin-panel-sync', ['gate_passes', 'students', 'payments', 'app_config'], () => {
             void refresh(true);
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -271,6 +294,54 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
         setFeeNotice('');
     };
 
+    const saveUpdateConfig = async () => {
+        setUpdateErr('');
+        setUpdateNotice('');
+        const minCode = Math.floor(Number(updateForm.minVersionCode));
+        const latestCode = Math.floor(Number(updateForm.latestVersionCode));
+        if (!minCode || minCode < 1 || !latestCode || latestCode < 1) {
+            setUpdateErr('Enter valid build numbers (1 or greater).');
+            return;
+        }
+        if (latestCode < minCode) {
+            setUpdateErr('Latest build must be equal to or greater than minimum required build.');
+            return;
+        }
+        const url = updateForm.downloadUrl.trim();
+        if (!url.startsWith('https://') && !url.startsWith('http://')) {
+            setUpdateErr('Download URL must start with https:// or http://');
+            return;
+        }
+        if (
+            minCode > APP_VERSION_CODE &&
+            !window.confirm(`This will show a mandatory update popup on v${APP_VERSION_NAME} (build ${APP_VERSION_CODE}) and all older APKs. Continue?`)
+        ) {
+            return;
+        }
+        setSavingUpdate(true);
+        try {
+            const saved = await adminSaveAppConfig({
+                minVersionCode: minCode,
+                latestVersionCode: latestCode,
+                latestVersionName: updateForm.latestVersionName.trim() || APP_VERSION_NAME,
+                downloadUrl: url,
+                updateMessage: updateForm.updateMessage.trim(),
+            });
+            setUpdateForm({
+                minVersionCode: String(saved.minVersionCode),
+                latestVersionCode: String(saved.latestVersionCode),
+                latestVersionName: saved.latestVersionName,
+                downloadUrl: saved.downloadUrl,
+                updateMessage: saved.updateMessage,
+            });
+            setUpdateNotice('Update popup settings saved and pushed live to all APKs.');
+        } catch (e) {
+            setUpdateErr(errorMessage(e));
+        } finally {
+            setSavingUpdate(false);
+        }
+    };
+
     const feeStudentPayments = payments.filter((p) => p.studentId === feeForm.studentId).sort((a, b) => b.date.localeCompare(a.date));
 
     return (
@@ -286,14 +357,14 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
             </div>
 
             <div style={S.pad}>
-                <div style={{ display: 'flex', gap: 10 }}>
-                    {(['passes', 'students', 'fees'] as AdminTab[]).map((t) => (
+                <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
+                    {(['passes', 'students', 'fees', 'updates'] as AdminTab[]).map((t) => (
                         <button
                             key={t}
                             onClick={() => setTab(t)}
-                            style={{ flex: 1, border: 'none', borderRadius: 999, padding: '10px 4px', fontSize: 14, fontWeight: 600, fontFamily: 'inherit', cursor: 'pointer', background: tab === t ? C.orangeBtn : C.orangeSoft, color: tab === t ? '#fff' : '#3a2a22', whiteSpace: 'nowrap' }}
+                            style={{ flex: '1 0 auto', border: 'none', borderRadius: 999, padding: '10px 14px', fontSize: 13, fontWeight: 600, fontFamily: 'inherit', cursor: 'pointer', background: tab === t ? C.orangeBtn : C.orangeSoft, color: tab === t ? '#fff' : '#3a2a22', whiteSpace: 'nowrap' }}
                         >
-                            {t === 'passes' ? 'Gate passes' : t === 'students' ? 'Student logins' : 'Fees'}
+                            {t === 'passes' ? 'Passes' : t === 'students' ? 'Logins' : t === 'fees' ? 'Fees' : 'Updates'}
                         </button>
                     ))}
                 </div>
@@ -548,7 +619,7 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
                         </div>
                     </section>
                 </div>
-            ) : (
+            ) : tab === 'fees' ? (
                 <div style={{ ...S.pad, marginTop: 16, display: 'grid', gap: 20 }}>
                     <section style={{ ...S.card, borderRadius: 20 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -668,6 +739,95 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
                             )}
                         </section>
                     )}
+                </div>
+            ) : (
+                <div style={{ ...S.pad, marginTop: 16, display: 'grid', gap: 16 }}>
+                    <section style={{ ...S.card, borderRadius: 20, display: 'grid', gap: 14 }}>
+                        <div>
+                            <h2 style={{ ...S.h2, fontSize: 18, margin: 0 }}>Android app update popup</h2>
+                            <p style={{ margin: '4px 0 0', fontSize: 13, color: C.muted }}>
+                                Push an optional or mandatory update popup live to installed Android APKs. Web &amp; iPhone PWA users auto-update on reload.
+                            </p>
+                        </div>
+
+                        <div style={{ padding: '10px 12px', borderRadius: 12, background: C.orangeTint, border: `1px solid ${C.orangeSoft}`, fontSize: 13, color: '#6b4328' }}>
+                            Current app build: <b>v{APP_VERSION_NAME} (build {APP_VERSION_CODE})</b>
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                            <div>
+                                <label style={S.label}>Min required build</label>
+                                <input
+                                    type="number"
+                                    min={1}
+                                    style={S.input}
+                                    value={updateForm.minVersionCode}
+                                    onChange={(e) => setUpdateForm({ ...updateForm, minVersionCode: e.target.value })}
+                                />
+                                <div style={{ fontSize: 11, color: C.muted, marginTop: 4 }}>Below = mandatory</div>
+                            </div>
+                            <div>
+                                <label style={S.label}>Latest build</label>
+                                <input
+                                    type="number"
+                                    min={1}
+                                    style={S.input}
+                                    value={updateForm.latestVersionCode}
+                                    onChange={(e) => setUpdateForm({ ...updateForm, latestVersionCode: e.target.value })}
+                                />
+                                <div style={{ fontSize: 11, color: C.muted, marginTop: 4 }}>Below = optional</div>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label style={S.label}>Latest version name</label>
+                            <input
+                                style={S.input}
+                                value={updateForm.latestVersionName}
+                                onChange={(e) => setUpdateForm({ ...updateForm, latestVersionName: e.target.value })}
+                                placeholder="e.g. 1.1.5"
+                            />
+                        </div>
+
+                        <div>
+                            <label style={S.label}>APK download URL</label>
+                            <input
+                                style={S.input}
+                                value={updateForm.downloadUrl}
+                                onChange={(e) => setUpdateForm({ ...updateForm, downloadUrl: e.target.value })}
+                                placeholder="https://github.com/Sakib-Ahamed-S/Hostel_App/releases/latest"
+                            />
+                        </div>
+
+                        <div>
+                            <label style={S.label}>Popup message</label>
+                            <textarea
+                                style={{ ...S.textarea, minHeight: 84 }}
+                                value={updateForm.updateMessage}
+                                onChange={(e) => setUpdateForm({ ...updateForm, updateMessage: e.target.value })}
+                            />
+                        </div>
+
+                        <div style={{ fontSize: 12, color: C.muted, lineHeight: 1.5, background: C.bg, padding: '10px 12px', borderRadius: 12 }}>
+                            Builds below <b>{Math.max(1, Math.floor(Number(updateForm.minVersionCode) || 1))}</b> see a <b>mandatory</b> blocking popup (no Later button).
+                            Builds below <b>{Math.max(1, Math.floor(Number(updateForm.latestVersionCode) || 1))}</b> see an <b>optional</b> popup.
+                        </div>
+
+                        {updateErr && (
+                            <div role="alert" style={{ padding: '10px 12px', background: C.redSoft, color: C.red, borderRadius: 12, fontSize: 14 }}>
+                                {updateErr}
+                            </div>
+                        )}
+                        {updateNotice && (
+                            <div role="status" style={{ padding: '10px 12px', background: C.greenSoft, color: C.green, borderRadius: 12, fontSize: 14 }}>
+                                {updateNotice}
+                            </div>
+                        )}
+
+                        <button style={{ ...S.btn, opacity: savingUpdate ? 0.6 : 1 }} onClick={saveUpdateConfig} disabled={savingUpdate}>
+                            {savingUpdate ? 'Saving...' : 'Save & push update settings'}
+                        </button>
+                    </section>
                 </div>
             )}
         </div>

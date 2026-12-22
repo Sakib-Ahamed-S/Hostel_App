@@ -1,4 +1,5 @@
 import {
+    AppConfig,
     Complaint,
     ComplaintCategory,
     ComplaintStatus,
@@ -67,6 +68,9 @@ export function errorMessage(e: unknown): string {
         const msg = (e as { message?: unknown }).message;
         const code = 'code' in e ? String((e as { code?: unknown }).code || '') : '';
         if (code === '23505') return 'That username or record already exists. Choose another.';
+        if (code === 'PGRST202' && typeof msg === 'string' && msg.includes('admin_update_app_config')) {
+            return 'Run supabase/add_app_config.sql in your Supabase SQL Editor to enable App Updates.';
+        }
         if (code === 'PGRST202' && typeof msg === 'string' && msg.includes('admin_set_student_auto_approve')) {
             return 'Run supabase/add_auto_approve.sql in your Supabase SQL Editor to enable Auto-approve.';
         }
@@ -670,6 +674,60 @@ export function subscribeToTables(
     } catch {
         return () => {};
     }
+}
+
+// ---- App update config (mandatory / optional Android APK popup) ----
+
+type AppConfigRow = {
+    id: string;
+    min_version_code: number;
+    latest_version_code: number;
+    latest_version_name: string;
+    download_url: string;
+    update_message: string;
+};
+
+function fromAppConfigRow(r: AppConfigRow): AppConfig {
+    return {
+        id: r.id,
+        minVersionCode: Number(r.min_version_code) || 1,
+        latestVersionCode: Number(r.latest_version_code) || 1,
+        latestVersionName: r.latest_version_name || '',
+        downloadUrl: r.download_url || 'https://github.com/Sakib-Ahamed-S/Hostel_App/releases/latest',
+        updateMessage: r.update_message || 'A new version of My Poshtell is available. Please update to continue.',
+    };
+}
+
+export async function loadAppConfig(): Promise<AppConfig | null> {
+    if (!isSupabaseConfigured) return null;
+    try {
+        const sb = getSupabaseClient();
+        const { data, error } = await sb
+            .from('app_config')
+            .select('*')
+            .eq('id', 'android')
+            .maybeSingle();
+        // Return null gracefully if app_config table hasn't been created yet.
+        if (error || !data) return null;
+        return fromAppConfigRow(data as AppConfigRow);
+    } catch {
+        return null;
+    }
+}
+
+export async function adminSaveAppConfig(cfg: Omit<AppConfig, 'id'>): Promise<AppConfig> {
+    const sb = getSupabaseClient();
+    const token = getAdminToken();
+    const { data, error } = await sb.rpc('admin_update_app_config', {
+        p_admin_token: token,
+        p_min_version_code: Math.max(1, Math.floor(Number(cfg.minVersionCode) || 1)),
+        p_latest_version_code: Math.max(1, Math.floor(Number(cfg.latestVersionCode) || 1)),
+        p_latest_version_name: cfg.latestVersionName.trim(),
+        p_download_url: cfg.downloadUrl.trim(),
+        p_update_message: cfg.updateMessage.trim(),
+    });
+    throwIfError(error);
+    return fromAppConfigRow(data as AppConfigRow);
 }
 
 // ---- Session (which student is signed in on this device) ----
