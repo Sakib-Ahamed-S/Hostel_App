@@ -67,3 +67,6 @@ grant execute on function public.admin_update_pass_status(uuid, text, text, text
 
 revoke all on function public.admin_delete_pass(uuid, text) from public;
 grant execute on function public.admin_delete_pass(uuid, text) to anon, authenticated;
+
+-- Immediately refresh Supabase PostgREST API schema cache
+notify pgrst, 'reload schema';

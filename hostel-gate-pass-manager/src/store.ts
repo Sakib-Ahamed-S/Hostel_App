@@ -67,6 +67,9 @@ export function errorMessage(e: unknown): string {
         const msg = (e as { message?: unknown }).message;
         const code = 'code' in e ? String((e as { code?: unknown }).code || '') : '';
         if (code === '23505') return 'That username or record already exists. Choose another.';
+        if (code === 'PGRST202' && typeof msg === 'string' && msg.includes('admin_')) {
+            return 'Run supabase/update_admin_pass_actions.sql in your Supabase SQL Editor to enable Approve, Cancel, and Delete.';
+        }
         if (typeof msg === 'string' && msg.trim()) return msg;
     }
     return 'Something went wrong. Please try again.';

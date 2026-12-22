@@ -54,18 +54,18 @@ export const PassDetail = ({ pass, onBack, onUpdate }: Props) => {
     const sub = approved
         ? pass.checkedInAt
             ? 'You have returned to the hostel. This pass is closed.'
-            : 'Approved by the hostel admin. You are authorized to leave the premises.'
+            : 'Approved by the warden. You are authorized to leave the premises.'
         : pending
-        ? 'Your request has been sent to the hostel admin. You can leave once approved.'
+        ? 'Your request has been sent to the warden. You can leave once approved.'
         : pass.status === 'Cancelled'
-        ? 'This pass was cancelled by the hostel admin and can no longer be used.'
+        ? 'This pass was cancelled by the warden and can no longer be used.'
         : 'This pass is not valid for exit.';
     const tone = approved ? '#3a9a5c' : pending ? C.amber : pass.status === 'Rejected' ? C.red : C.muted;
     const badgeBg = approved ? '#e3f4e8' : pending ? C.amberSoft : pass.status === 'Rejected' ? C.redSoft : C.greySoft;
 
     const rows: { label: string; at?: string; done: boolean }[] = [
         { label: 'Pass created', at: pass.createdAt, done: true },
-        { label: 'Admin approved', at: pass.approvedAt, done: !!pass.approvedAt },
+        { label: 'Warden approved', at: pass.approvedAt, done: !!pass.approvedAt },
         { label: 'Checked out (left hostel)', at: pass.checkedOutAt, done: !!pass.checkedOutAt },
         { label: 'Checked in (returned)', at: pass.checkedInAt, done: !!pass.checkedInAt },
     ];

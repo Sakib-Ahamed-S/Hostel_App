@@ -971,3 +971,6 @@ values
     ('pay-3', 'demo', 'Mess Fee',   'Mess Fee Payment',   60000, 'Confirmed', '2026-09-02'),
     ('pay-4', 'demo', 'Mess Fee',   'Mess Fee Payment',   34500, 'Confirmed', '2026-09-02')
 on conflict (id) do nothing;
+
+-- Immediately refresh Supabase PostgREST API schema cache
+notify pgrst, 'reload schema';
