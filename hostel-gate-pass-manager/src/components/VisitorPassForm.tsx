@@ -1,7 +1,8 @@
 import React, { useRef, useState } from 'react';
 import { Student, VisitorIdProof, VisitorPass, VisitorRelationship } from '../types';
+import { readPhotoAsDataUrl } from '../utils/readPhoto';
 import { C, S, toLocalInput } from '../theme';
-import { IconBack, IconImagePlus, IconMinus, IconPlus, IconUsers } from './Icons';
+import { IconBack, IconCamera, IconImagePlus, IconMinus, IconPlus, IconUsers } from './Icons';
 
 type Props = {
     student: Student;
@@ -36,13 +37,19 @@ export const VisitorPassForm = ({ student, onBack, onSubmit }: Props) => {
     const [err, setErr] = useState('');
     const [busy, setBusy] = useState(false);
     const fileRef = useRef<HTMLInputElement>(null);
+    const cameraRef = useRef<HTMLInputElement>(null);
 
-    const pickPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const pickPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
+        e.target.value = '';
         if (!file) return;
-        const reader = new FileReader();
-        reader.onload = () => setPhotoDataUrl(String(reader.result || ''));
-        reader.readAsDataURL(file);
+        setErr('');
+        try {
+            const dataUrl = await readPhotoAsDataUrl(file);
+            setPhotoDataUrl(dataUrl);
+        } catch (err) {
+            setErr(err instanceof Error ? err.message : 'Could not read the selected image.');
+        }
     };
 
     const submit = async () => {
@@ -165,18 +172,44 @@ export const VisitorPassForm = ({ student, onBack, onSubmit }: Props) => {
                     </div>
                     <div>
                         <div style={S.label}>Upload Photo (optional)</div>
+                        <input ref={cameraRef} type="file" accept="image/*" capture="environment" onChange={pickPhoto} style={{ display: 'none' }} />
                         <input ref={fileRef} type="file" accept="image/*" onChange={pickPhoto} style={{ display: 'none' }} />
-                        <button
-                            onClick={() => fileRef.current?.click()}
-                            style={{ width: '100%', border: `1.5px dashed ${C.orangeBtn}`, background: C.orangeTint, borderRadius: 14, padding: '26px 12px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, cursor: 'pointer', color: C.orange, fontFamily: 'inherit' }}
+                        <div
+                            style={{ width: '100%', border: `1.5px dashed ${C.orangeBtn}`, background: C.orangeTint, borderRadius: 14, padding: '20px 12px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, color: C.orange }}
                         >
                             {photoDataUrl ? (
-                                <img src={photoDataUrl} alt="Visitor" style={{ width: 64, height: 64, borderRadius: 12, objectFit: 'cover' }} />
+                                <img src={photoDataUrl} alt="Visitor" style={{ width: 72, height: 72, borderRadius: 12, objectFit: 'cover' }} />
                             ) : (
-                                <IconImagePlus size={26} color={C.orange} />
+                                <IconImagePlus size={28} color={C.orange} />
                             )}
-                            <span style={{ fontWeight: 600, fontSize: 14 }}>{photoDataUrl ? 'Change photo' : 'Click to attach image'}</span>
-                        </button>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
+                                <button
+                                    type="button"
+                                    onClick={() => cameraRef.current?.click()}
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, border: `1.5px solid ${C.orangeBtn}`, background: C.orangeBtn, color: '#fff', borderRadius: 999, padding: '8px 16px', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}
+                                >
+                                    <IconCamera size={16} color="#fff" />
+                                    Take photo
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => fileRef.current?.click()}
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, border: `1.5px solid ${C.orangeBtn}`, background: '#fff', color: '#c2410c', borderRadius: 999, padding: '8px 16px', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}
+                                >
+                                    <IconImagePlus size={16} color="#c2410c" />
+                                    Gallery
+                                </button>
+                                {photoDataUrl && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setPhotoDataUrl('')}
+                                        style={{ background: 'none', border: 'none', color: C.red, fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', padding: '6px 8px' }}
+                                    >
+                                        Remove
+                                    </button>
+                                )}
+                            </div>
+                        </div>
                     </div>
                 </section>
 

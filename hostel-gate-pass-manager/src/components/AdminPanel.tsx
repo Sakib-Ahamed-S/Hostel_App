@@ -19,46 +19,9 @@ import {
     usernameExists,
 } from '../store';
 import { APP_VERSION_CODE, APP_VERSION_NAME } from '../appVersion';
-import { IconBack, IconCamera, IconCard, IconUser, IconUtensils } from './Icons';
+import { readPhotoAsDataUrl } from '../utils/readPhoto';
+import { IconBack, IconCamera, IconCard, IconImagePlus, IconUser, IconUtensils } from './Icons';
 import { StatusPill } from './Requests';
-
-function readPhotoAsDataUrl(file: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error('Could not read the selected image.'));
-        reader.onload = () => {
-            const raw = typeof reader.result === 'string' ? reader.result : '';
-            if (!raw) {
-                reject(new Error('Could not read the selected image.'));
-                return;
-            }
-            const img = new Image();
-            img.onerror = () => resolve(raw);
-            img.onload = () => {
-                try {
-                    const maxDim = 512;
-                    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-                    const w = Math.max(1, Math.round(img.width * scale));
-                    const h = Math.max(1, Math.round(img.height * scale));
-                    const canvas = document.createElement('canvas');
-                    canvas.width = w;
-                    canvas.height = h;
-                    const ctx = canvas.getContext('2d');
-                    if (!ctx) {
-                        resolve(raw);
-                        return;
-                    }
-                    ctx.drawImage(img, 0, 0, w, h);
-                    resolve(canvas.toDataURL('image/jpeg', 0.8));
-                } catch {
-                    resolve(raw);
-                }
-            };
-            img.src = raw;
-        };
-        reader.readAsDataURL(file);
-    });
-}
 
 type Props = { onBack: () => void; onSignOut: () => void };
 type AdminTab = 'passes' | 'students' | 'fees' | 'updates';
@@ -86,6 +49,7 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
     const [studentPhoto, setStudentPhoto] = useState('');
     const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
     const studentPhotoRef = useRef<HTMLInputElement>(null);
+    const studentCameraRef = useRef<HTMLInputElement>(null);
     const [busyStudentId, setBusyStudentId] = useState<string | null>(null);
     const [studentErr, setStudentErr] = useState('');
     const [studentNotice, setStudentNotice] = useState('');
@@ -641,6 +605,14 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
                                     <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>Shown on student profile &amp; ID card.</div>
                                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8, alignItems: 'center' }}>
                                         <input
+                                            ref={studentCameraRef}
+                                            type="file"
+                                            accept="image/*"
+                                            capture="environment"
+                                            onChange={onStudentPhotoChosen}
+                                            style={{ display: 'none' }}
+                                        />
+                                        <input
                                             ref={studentPhotoRef}
                                             type="file"
                                             accept="image/*"
@@ -649,11 +621,19 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
                                         />
                                         <button
                                             type="button"
+                                            onClick={() => studentCameraRef.current?.click()}
+                                            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, border: `1.5px solid ${C.orangeBtn}`, background: C.orangeBtn, color: '#fff', borderRadius: 999, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}
+                                        >
+                                            <IconCamera size={14} color="#fff" />
+                                            Take photo
+                                        </button>
+                                        <button
+                                            type="button"
                                             onClick={() => studentPhotoRef.current?.click()}
                                             style={{ display: 'inline-flex', alignItems: 'center', gap: 6, border: `1.5px solid ${C.orangeBtn}`, background: '#fff', color: '#c2410c', borderRadius: 999, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}
                                         >
-                                            <IconCamera size={14} color="#c2410c" />
-                                            {studentPhoto ? 'Change photo' : 'Add photo'}
+                                            <IconImagePlus size={14} color="#c2410c" />
+                                            Gallery
                                         </button>
                                         {studentPhoto && (
                                             <button

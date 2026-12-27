@@ -1,9 +1,10 @@
 import React, { useRef, useState } from 'react';
 import { downloadFile } from '../utils/downloadFile';
+import { readPhotoAsDataUrl } from '../utils/readPhoto';
 import { Student } from '../types';
 import { C, S, formatBed, formatTower } from '../theme';
 import { saveSimpleRequest } from '../store';
-import { IconCamera, IconCard, IconChevronRight, IconClose, IconDocument, IconDoor, IconEdit, IconGear, IconLogOut, IconShield, IconUser, IconWash } from './Icons';
+import { IconCamera, IconCard, IconChevronRight, IconClose, IconDocument, IconDoor, IconEdit, IconGear, IconImagePlus, IconLogOut, IconShield, IconUser, IconWash } from './Icons';
 
 function hashNum(s: string): number {
     let h = 0;
@@ -120,7 +121,11 @@ export const Profile = ({ student, onSignOut, onUpdateStudent, onOpenPayments, o
     const [form, setForm] = useState(student);
     const [busy, setBusy] = useState(false);
     const [kycOpen, setKycOpen] = useState<null | 'aadhaar' | 'studentId' | 'photo' | 'medical'>(null);
+    const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
+    const [photoBusy, setPhotoBusy] = useState(false);
+    const [photoError, setPhotoError] = useState('');
     const fileRef = useRef<HTMLInputElement>(null);
+    const cameraRef = useRef<HTMLInputElement>(null);
 
     const set = (k: keyof Student) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -139,19 +144,39 @@ export const Profile = ({ student, onSignOut, onUpdateStudent, onOpenPayments, o
         }
     };
 
-    const pickPhoto = () => fileRef.current?.click();
+    const pickPhoto = () => {
+        setPhotoError('');
+        setPhotoMenuOpen(true);
+    };
 
-    const onPhotoChosen = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const onPhotoChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = async () => {
-            const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-            if (!dataUrl) return;
-            await onUpdateStudent({ ...student, photoDataUrl: dataUrl });
-        };
-        reader.readAsDataURL(file);
         e.target.value = '';
+        if (!file) return;
+        setPhotoBusy(true);
+        setPhotoError('');
+        try {
+            const dataUrl = await readPhotoAsDataUrl(file);
+            await onUpdateStudent({ ...student, photoDataUrl: dataUrl });
+            setPhotoMenuOpen(false);
+        } catch (err) {
+            setPhotoError(err instanceof Error ? err.message : 'Could not save photo.');
+        } finally {
+            setPhotoBusy(false);
+        }
+    };
+
+    const removePhoto = async () => {
+        setPhotoBusy(true);
+        setPhotoError('');
+        try {
+            await onUpdateStudent({ ...student, photoDataUrl: '' });
+            setPhotoMenuOpen(false);
+        } catch (err) {
+            setPhotoError(err instanceof Error ? err.message : 'Could not remove photo.');
+        } finally {
+            setPhotoBusy(false);
+        }
     };
 
     const requestRoomChange = async () => {
@@ -217,6 +242,7 @@ export const Profile = ({ student, onSignOut, onUpdateStudent, onOpenPayments, o
                             >
                                 <IconCamera size={14} color="#fff" />
                             </button>
+                            <input ref={cameraRef} type="file" accept="image/*" capture="environment" onChange={onPhotoChosen} style={{ display: 'none' }} />
                             <input ref={fileRef} type="file" accept="image/*" onChange={onPhotoChosen} style={{ display: 'none' }} />
                         </div>
                         <div style={{ flex: 1, minWidth: 0 }}>
@@ -420,6 +446,56 @@ export const Profile = ({ student, onSignOut, onUpdateStudent, onOpenPayments, o
                     <ModalHeader bg="#dcf5e3" icon={<IconShield size={24} color={C.green} />} title="Medical Info" onClose={() => setKycOpen(null)} />
                     <div style={{ marginTop: 20 }}>
                         <p style={{ color: C.muted, fontSize: 14, lineHeight: 1.5 }}>No medical information has been recorded yet. Visit the hostel office to add this record.</p>
+                    </div>
+                </ModalShell>
+            )}
+
+            {photoMenuOpen && (
+                <ModalShell onClose={() => !photoBusy && setPhotoMenuOpen(false)}>
+                    <ModalHeader bg={C.orangeTint} icon={<IconCamera size={24} color={C.orange} />} title="Profile photo" onClose={() => !photoBusy && setPhotoMenuOpen(false)} />
+                    <p style={{ color: C.muted, fontSize: 14, margin: '14px 0 18px', lineHeight: 1.5 }}>
+                        Take a live photo using your camera or pick an existing image from your gallery.
+                    </p>
+                    {photoError && (
+                        <div style={{ color: C.red, fontSize: 13, marginBottom: 12 }}>{photoError}</div>
+                    )}
+                    <div style={{ display: 'grid', gap: 10 }}>
+                        <button
+                            type="button"
+                            disabled={photoBusy}
+                            onClick={() => cameraRef.current?.click()}
+                            style={{ ...S.btn, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: photoBusy ? 0.6 : 1 }}
+                        >
+                            <IconCamera size={18} color="#fff" />
+                            {photoBusy ? 'Saving...' : 'Take photo'}
+                        </button>
+                        <button
+                            type="button"
+                            disabled={photoBusy}
+                            onClick={() => fileRef.current?.click()}
+                            style={{ ...S.btnOutline, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: photoBusy ? 0.6 : 1 }}
+                        >
+                            <IconImagePlus size={18} color={C.orange} />
+                            Choose from gallery
+                        </button>
+                        {student.photoDataUrl && (
+                            <button
+                                type="button"
+                                disabled={photoBusy}
+                                onClick={removePhoto}
+                                style={{ background: 'none', border: 'none', color: C.red, fontWeight: 600, fontSize: 14, padding: '10px 8px', cursor: 'pointer', fontFamily: 'inherit', opacity: photoBusy ? 0.6 : 1 }}
+                            >
+                                Remove photo
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            disabled={photoBusy}
+                            onClick={() => setPhotoMenuOpen(false)}
+                            style={{ background: 'none', border: 'none', color: C.muted, fontWeight: 600, fontSize: 14, padding: '8px', cursor: 'pointer', fontFamily: 'inherit' }}
+                        >
+                            Cancel
+                        </button>
                     </div>
                 </ModalShell>
             )}
