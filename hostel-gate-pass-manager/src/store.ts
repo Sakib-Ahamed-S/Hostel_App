@@ -68,6 +68,9 @@ export function errorMessage(e: unknown): string {
         const msg = (e as { message?: unknown }).message;
         const code = 'code' in e ? String((e as { code?: unknown }).code || '') : '';
         if (code === '23505') return 'That username or record already exists. Choose another.';
+        if (code === 'PGRST202' && typeof msg === 'string' && msg.includes('admin_delete_student')) {
+            return 'Run supabase/add_admin_delete_student.sql in your Supabase SQL Editor to enable deleting student IDs.';
+        }
         if (code === 'PGRST202' && typeof msg === 'string' && msg.includes('admin_update_app_config')) {
             return 'Run supabase/add_app_config.sql in your Supabase SQL Editor to enable App Updates.';
         }
@@ -470,6 +473,29 @@ export async function adminSetStudentAutoApprove(studentId: string, autoApprove:
     });
     throwIfError(error);
     return fromStudentRow(data as StudentRow);
+}
+
+export async function adminSaveStudent(s: Student): Promise<Student> {
+    const sb = getSupabaseClient();
+    const token = getAdminToken();
+    const { password, ...profile } = s;
+    const { data, error } = await sb.rpc('admin_save_student', {
+        p_admin_token: token,
+        p_student: profile,
+        p_password: password ? password : null,
+    });
+    throwIfError(error);
+    return fromStudentRow(data as StudentRow);
+}
+
+export async function adminDeleteStudent(studentId: string): Promise<void> {
+    const sb = getSupabaseClient();
+    const token = getAdminToken();
+    const { error } = await sb.rpc('admin_delete_student', {
+        p_admin_token: token,
+        p_student_id: studentId.trim().toLowerCase(),
+    });
+    throwIfError(error);
 }
 
 export async function findStudent(username: string, password: string): Promise<Student | null> {

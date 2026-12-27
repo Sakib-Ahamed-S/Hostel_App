@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { GatePass, PassStatus, PaymentCategory, PaymentStatus, PaymentTxn, Student } from '../types';
-import { C, S, formatTower, toLocalInput } from '../theme';
+import { C, S, formatBed, formatTower, toLocalInput } from '../theme';
 import {
     adminDeletePass,
+    adminDeleteStudent,
     adminSaveAppConfig,
+    adminSaveStudent,
     adminSetStudentAutoApprove,
     adminUpdatePassStatus,
     errorMessage,
@@ -17,8 +19,46 @@ import {
     usernameExists,
 } from '../store';
 import { APP_VERSION_CODE, APP_VERSION_NAME } from '../appVersion';
-import { IconBack, IconCard, IconUser, IconUtensils } from './Icons';
+import { IconBack, IconCamera, IconCard, IconUser, IconUtensils } from './Icons';
 import { StatusPill } from './Requests';
+
+function readPhotoAsDataUrl(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Could not read the selected image.'));
+        reader.onload = () => {
+            const raw = typeof reader.result === 'string' ? reader.result : '';
+            if (!raw) {
+                reject(new Error('Could not read the selected image.'));
+                return;
+            }
+            const img = new Image();
+            img.onerror = () => resolve(raw);
+            img.onload = () => {
+                try {
+                    const maxDim = 512;
+                    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+                    const w = Math.max(1, Math.round(img.width * scale));
+                    const h = Math.max(1, Math.round(img.height * scale));
+                    const canvas = document.createElement('canvas');
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext('2d');
+                    if (!ctx) {
+                        resolve(raw);
+                        return;
+                    }
+                    ctx.drawImage(img, 0, 0, w, h);
+                    resolve(canvas.toDataURL('image/jpeg', 0.8));
+                } catch {
+                    resolve(raw);
+                }
+            };
+            img.src = raw;
+        };
+        reader.readAsDataURL(file);
+    });
+}
 
 type Props = { onBack: () => void; onSignOut: () => void };
 type AdminTab = 'passes' | 'students' | 'fees' | 'updates';
@@ -43,6 +83,9 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
     const [passNotice, setPassNotice] = useState('');
     const [students, setStudents] = useState<Student[]>([]);
     const [newAutoApprove, setNewAutoApprove] = useState(false);
+    const [studentPhoto, setStudentPhoto] = useState('');
+    const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
+    const studentPhotoRef = useRef<HTMLInputElement>(null);
     const [busyStudentId, setBusyStudentId] = useState<string | null>(null);
     const [studentErr, setStudentErr] = useState('');
     const [studentNotice, setStudentNotice] = useState('');
@@ -150,29 +193,82 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
 
     const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
 
-    const createLogin = async () => {
+    const onStudentPhotoChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        setFormErr('');
+        try {
+            const dataUrl = await readPhotoAsDataUrl(file);
+            setStudentPhoto(dataUrl);
+        } catch (err) {
+            setFormErr(errorMessage(err));
+        }
+    };
+
+    const startEditStudent = (s: Student) => {
+        setEditingStudentId(s.id);
+        setForm({
+            name: s.name || '',
+            tower: s.tower || '',
+            room: s.room || '',
+            bed: s.bed || '',
+            phone: s.phone || '',
+            usn: s.usn || '',
+            course: s.course || '',
+            username: s.username || '',
+            password: '',
+        });
+        setNewAutoApprove(Boolean(s.autoApprove));
+        setStudentPhoto(s.photoDataUrl || '');
         setFormErr('');
         setNotice('');
-        if (!form.name.trim() || !form.tower.trim() || !form.room.trim() || !form.username.trim() || !form.password) {
-            setFormErr('Please fill in name, tower, room, username and password.');
+        setStudentErr('');
+        setStudentNotice('');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    const cancelEditStudent = () => {
+        setEditingStudentId(null);
+        setForm(emptyForm);
+        setNewAutoApprove(false);
+        setStudentPhoto('');
+        setFormErr('');
+        setNotice('');
+    };
+
+    const submitStudentForm = async () => {
+        setFormErr('');
+        setNotice('');
+        if (!form.name.trim() || !form.tower.trim() || !form.room.trim() || !form.username.trim()) {
+            setFormErr('Please fill in name, tower, room and username.');
             return;
         }
-        if (form.password.length < 4) {
+        if (!editingStudentId && !form.password) {
+            setFormErr('Please enter a password for the new login.');
+            return;
+        }
+        if (form.password && form.password.length < 4) {
             setFormErr('Use a password at least 4 characters long.');
             return;
         }
         setCreating(true);
         try {
-            const taken = await usernameExists(form.username.trim());
-            if (taken) {
-                setFormErr('That username is already in use. Choose another.');
-                setCreating(false);
-                return;
+            const existing = editingStudentId ? students.find((x) => x.id === editingStudentId) : undefined;
+            const nextUsername = form.username.trim();
+            const usernameChanged = !existing || existing.username.trim().toLowerCase() !== nextUsername.toLowerCase();
+            if (usernameChanged) {
+                const taken = await usernameExists(nextUsername);
+                if (taken) {
+                    setFormErr('That username is already in use. Choose another.');
+                    setCreating(false);
+                    return;
+                }
             }
-            const id = form.username.trim().toLowerCase();
+            const id = existing ? existing.id : nextUsername.toLowerCase();
             const student: Student = {
                 id,
-                username: form.username.trim(),
+                username: nextUsername,
                 password: form.password,
                 name: form.name.trim(),
                 tower: form.tower.trim(),
@@ -181,33 +277,67 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
                 phone: form.phone.trim(),
                 usn: form.usn.trim(),
                 course: form.course.trim(),
-                gender: '',
-                bloodGroup: '',
-                dob: '',
-                email: '',
-                aadhaarNumber: '',
-                parentName: '',
-                parentMobile: '',
-                parentEmail: '',
-                localGuardian: '',
-                emergencyContact: '',
-                address: '',
-                agreementStart: '',
-                agreementEnd: '',
-                moveInDate: '',
-                moveOutDate: '',
-                photoDataUrl: '',
+                gender: existing?.gender || '',
+                bloodGroup: existing?.bloodGroup || '',
+                dob: existing?.dob || '',
+                email: existing?.email || '',
+                aadhaarNumber: existing?.aadhaarNumber || '',
+                parentName: existing?.parentName || '',
+                parentMobile: existing?.parentMobile || '',
+                parentEmail: existing?.parentEmail || '',
+                localGuardian: existing?.localGuardian || '',
+                emergencyContact: existing?.emergencyContact || '',
+                address: existing?.address || '',
+                agreementStart: existing?.agreementStart || '',
+                agreementEnd: existing?.agreementEnd || '',
+                moveInDate: existing?.moveInDate || '',
+                moveOutDate: existing?.moveOutDate || '',
+                photoDataUrl: studentPhoto,
                 autoApprove: newAutoApprove,
             };
-            await saveStudentRecord(student);
+            const saved = await adminSaveStudent(student);
+            setStudents((prev) =>
+                [saved, ...prev.filter((x) => x.id !== saved.id)].sort((a, b) => a.name.localeCompare(b.name))
+            );
             setForm(emptyForm);
             setNewAutoApprove(false);
-            setNotice(`Login created. Share with the student: username "${student.username}".${student.autoApprove ? ' Auto-approve is ON.' : ''}`);
-            await refresh();
+            setStudentPhoto('');
+            setEditingStudentId(null);
+            if (existing) {
+                setNotice(`Updated student ID for ${saved.name || saved.username} (${formatTower(saved.tower)}, Room ${saved.room}).`);
+            } else {
+                setNotice(`Login created. Share with the student: username "${saved.username}".${saved.autoApprove ? ' Auto-approve is ON.' : ''}`);
+            }
+            await refresh(true);
         } catch (e) {
-            setFormErr(e instanceof Error ? e.message : 'Could not create the login.');
+            setFormErr(errorMessage(e));
         } finally {
             setCreating(false);
+        }
+    };
+
+    const deleteStudent = async (student: Student) => {
+        if (
+            !window.confirm(
+                `Permanently delete student ID "${student.name || student.username}" (@${student.username})?\n\nThis will also delete their login credentials, gate passes, fee history, complaints, laundry, and visitor passes. This cannot be undone.`
+            )
+        ) {
+            return;
+        }
+        setStudentErr('');
+        setStudentNotice('');
+        setBusyStudentId(student.id);
+        try {
+            await adminDeleteStudent(student.id);
+            setStudents((prev) => prev.filter((s) => s.id !== student.id));
+            setPasses((prev) => prev.filter((p) => p.studentId !== student.id));
+            setPayments((prev) => prev.filter((t) => t.studentId !== student.id));
+            if (editingStudentId === student.id) cancelEditStudent();
+            setStudentNotice(`Deleted student ID "${student.name || student.username}" (@${student.username}).`);
+        } catch (e) {
+            setStudentErr(errorMessage(e));
+        } finally {
+            setBusyStudentId(null);
         }
     };
 
@@ -236,8 +366,8 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
         }
         try {
             await saveStudentRecord({ ...student, password: next });
-            setNotice(`Password updated for ${student.username}.`);
-            await refresh();
+            setStudentNotice(`Password updated for ${student.username}.`);
+            await refresh(true);
         } catch (e) {
             window.alert(e instanceof Error ? e.message : 'Could not update the password.');
         }
@@ -483,8 +613,60 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
             ) : tab === 'students' ? (
                 <div style={{ ...S.pad, marginTop: 16, display: 'grid', gap: 20 }}>
                     <section style={{ ...S.card, borderRadius: 20 }}>
-                        <h2 style={{ ...S.h2, fontSize: 18 }}>Create a student login</h2>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                            <h2 style={{ ...S.h2, fontSize: 18, margin: 0 }}>{editingStudentId ? 'Edit student ID' : 'Create a student login'}</h2>
+                            {editingStudentId && (
+                                <button
+                                    onClick={cancelEditStudent}
+                                    style={{ background: 'none', border: 'none', color: C.muted, fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}
+                                >
+                                    Cancel
+                                </button>
+                            )}
+                        </div>
                         <div style={{ display: 'grid', gap: 12 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '10px 12px', borderRadius: 14, background: C.bg, border: `1px solid ${C.line}` }}>
+                                <div
+                                    aria-hidden="true"
+                                    style={{ width: 58, height: 58, borderRadius: '50%', background: C.orangeSoft, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', flex: '0 0 auto' }}
+                                >
+                                    {studentPhoto ? (
+                                        <img src={studentPhoto} alt="Student preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                    ) : (
+                                        <IconUser size={26} color="#b4492a" />
+                                    )}
+                                </div>
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                    <div style={{ fontSize: 13, fontWeight: 600, color: C.ink }}>Student photo (optional)</div>
+                                    <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>Shown on student profile &amp; ID card.</div>
+                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8, alignItems: 'center' }}>
+                                        <input
+                                            ref={studentPhotoRef}
+                                            type="file"
+                                            accept="image/*"
+                                            onChange={onStudentPhotoChosen}
+                                            style={{ display: 'none' }}
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => studentPhotoRef.current?.click()}
+                                            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, border: `1.5px solid ${C.orangeBtn}`, background: '#fff', color: '#c2410c', borderRadius: 999, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}
+                                        >
+                                            <IconCamera size={14} color="#c2410c" />
+                                            {studentPhoto ? 'Change photo' : 'Add photo'}
+                                        </button>
+                                        {studentPhoto && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setStudentPhoto('')}
+                                                style={{ background: 'none', border: 'none', color: C.red, fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', padding: '4px 6px' }}
+                                            >
+                                                Remove
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                                 <div>
                                     <label style={S.label}>Full name</label>
@@ -525,8 +707,13 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
                                     <input style={S.input} value={form.username} onChange={set('username')} autoCapitalize="none" />
                                 </div>
                                 <div>
-                                    <label style={S.label}>Password</label>
-                                    <input style={S.input} value={form.password} onChange={set('password')} />
+                                    <label style={S.label}>{editingStudentId ? 'New password' : 'Password'}</label>
+                                    <input
+                                        style={S.input}
+                                        value={form.password}
+                                        onChange={set('password')}
+                                        placeholder={editingStudentId ? 'Leave blank' : ''}
+                                    />
                                 </div>
                             </div>
                             <label
@@ -542,8 +729,8 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
                             </label>
                             {formErr && <div role="alert" style={{ padding: '10px 12px', background: C.redSoft, color: C.red, borderRadius: 12, fontSize: 14 }}>{formErr}</div>}
                             {notice && <div role="status" style={{ padding: '10px 12px', background: C.greenSoft, color: C.green, borderRadius: 12, fontSize: 14 }}>{notice}</div>}
-                            <button style={{ ...S.btn, opacity: creating ? 0.6 : 1 }} onClick={createLogin} disabled={creating}>
-                                {creating ? 'Creating...' : 'Create login'}
+                            <button style={{ ...S.btn, opacity: creating ? 0.6 : 1 }} onClick={submitStudentForm} disabled={creating}>
+                                {creating ? (editingStudentId ? 'Saving...' : 'Creating...') : editingStudentId ? 'Save changes' : 'Create login'}
                             </button>
                         </div>
                     </section>
@@ -565,10 +752,14 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
                                 const autoOn = Boolean(s.autoApprove);
                                 const isBusy = busyStudentId === s.id;
                                 return (
-                                    <div key={s.id} style={{ ...S.card, borderRadius: 16 }}>
+                                    <div key={s.id} style={{ ...S.card, borderRadius: 16, borderColor: editingStudentId === s.id ? C.orangeBtn : C.line }}>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                            <div aria-hidden="true" style={{ width: 40, height: 40, borderRadius: '50%', background: C.orangeSoft, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: '0 0 auto' }}>
-                                                <IconUser size={20} color="#b4492a" />
+                                            <div aria-hidden="true" style={{ width: 44, height: 44, borderRadius: '50%', background: C.orangeSoft, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: '0 0 auto', overflow: 'hidden' }}>
+                                                {s.photoDataUrl ? (
+                                                    <img src={s.photoDataUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                                ) : (
+                                                    <IconUser size={22} color="#b4492a" />
+                                                )}
                                             </div>
                                             <div style={{ flex: 1, minWidth: 0 }}>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -580,7 +771,8 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
                                                     )}
                                                 </div>
                                                 <div style={{ color: C.muted, fontSize: 13 }}>
-                                                    {formatTower(s.tower)} &bull; Room {s.room} &bull; @{s.username}
+                                                    {formatTower(s.tower)} &bull; Room {s.room}
+                                                    {s.bed ? ` \u2022 ${formatBed(s.bed)}` : ''} &bull; @{s.username}
                                                 </div>
                                             </div>
                                         </div>
@@ -606,10 +798,25 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
                                                 {isBusy ? 'Saving...' : autoOn ? 'Auto-approve: ON' : 'Auto-approve: OFF'}
                                             </button>
                                             <button
+                                                onClick={() => startEditStudent(s)}
+                                                disabled={isBusy}
+                                                style={{ flex: '1 1 auto', border: `1.5px solid ${C.indigo}`, background: '#fff', color: C.indigo, borderRadius: 999, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', opacity: isBusy ? 0.6 : 1, minHeight: 34 }}
+                                            >
+                                                {editingStudentId === s.id ? 'Editing...' : 'Edit'}
+                                            </button>
+                                            <button
                                                 onClick={() => resetPassword(s)}
-                                                style={{ flex: '1 1 auto', border: `1.5px solid ${C.orangeBtn}`, background: '#fff', color: '#c2410c', borderRadius: 999, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', minHeight: 34 }}
+                                                disabled={isBusy}
+                                                style={{ flex: '1 1 auto', border: `1.5px solid ${C.orangeBtn}`, background: '#fff', color: '#c2410c', borderRadius: 999, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', opacity: isBusy ? 0.6 : 1, minHeight: 34 }}
                                             >
                                                 Reset password
+                                            </button>
+                                            <button
+                                                onClick={() => deleteStudent(s)}
+                                                disabled={isBusy}
+                                                style={{ flex: '1 1 auto', border: `1.5px solid ${C.red}`, background: '#fff', color: C.red, borderRadius: 999, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', opacity: isBusy ? 0.6 : 1, minHeight: 34 }}
+                                            >
+                                                Delete ID
                                             </button>
                                         </div>
                                     </div>
