@@ -6,6 +6,9 @@ import {
     GatePass,
     LaundryRequest,
     LaundryStatus,
+    ManualRoommate,
+    Notice,
+    NoticeCategory,
     PassStatus,
     PassType,
     PaymentCategory,
@@ -13,6 +16,7 @@ import {
     PaymentTxn,
     SimpleRequest,
     SimpleRequestKind,
+    SosAlert,
     Student,
     VisitorIdProof,
     VisitorPass,
@@ -120,6 +124,9 @@ type StudentRow = {
     move_out_date: string;
     photo_data_url: string;
     auto_approve?: boolean;
+    sharing_tier?: string;
+    warden_name?: string;
+    warden_phone?: string;
 };
 
 type GatePassRow = {
@@ -228,6 +235,9 @@ function fromStudentRow(r: StudentRow): Student {
         moveOutDate: r.move_out_date || '',
         photoDataUrl: r.photo_data_url || '',
         autoApprove: Boolean(r.auto_approve),
+        sharingTier: r.sharing_tier || '',
+        wardenName: r.warden_name || '',
+        wardenPhone: r.warden_phone || '',
     };
 }
 
@@ -772,6 +782,263 @@ export function saveSessionStudentId(id: string | null): void {
         else window.localStorage.removeItem(SESSION_KEY);
     } catch {
         /* storage unavailable: student signs in again next time */
+    }
+}
+
+// ---- Manual roommates (added by admin or student; supplements auto-matching by Tower + Room) ----
+
+const LOCAL_ROOMMATES_KEY = 'hostel-manual-roommates';
+
+type ManualRoommateRow = {
+    id: string;
+    owner_student_id: string;
+    tower: string;
+    room: string;
+    name: string;
+    bed: string;
+    phone: string;
+    course: string;
+    added_by: 'admin' | 'student';
+    created_at?: string;
+};
+
+function fromManualRoommateRow(r: ManualRoommateRow): ManualRoommate {
+    return {
+        id: r.id,
+        ownerStudentId: r.owner_student_id,
+        tower: r.tower || '',
+        room: r.room || '',
+        name: r.name || '',
+        bed: r.bed || '',
+        phone: r.phone || '',
+        course: r.course || '',
+        addedBy: r.added_by === 'admin' ? 'admin' : 'student',
+        createdAt: r.created_at,
+    };
+}
+
+function readLocalRoommates(): ManualRoommate[] {
+    try {
+        const raw = window.localStorage.getItem(LOCAL_ROOMMATES_KEY);
+        return raw ? (JSON.parse(raw) as ManualRoommate[]) : [];
+    } catch {
+        return [];
+    }
+}
+
+function writeLocalRoommates(list: ManualRoommate[]): void {
+    try {
+        window.localStorage.setItem(LOCAL_ROOMMATES_KEY, JSON.stringify(list));
+    } catch {
+        /* ignore */
+    }
+}
+
+export async function loadManualRoommates(student: Pick<Student, 'id' | 'tower' | 'room'>): Promise<ManualRoommate[]> {
+    if (isSupabaseConfigured) {
+        try {
+            const sb = getSupabaseClient();
+            const { data, error } = await sb
+                .from('manual_roommates')
+                .select('*')
+                .eq('owner_student_id', student.id.trim().toLowerCase())
+                .order('created_at', { ascending: true });
+            if (!error && data) {
+                return (data as ManualRoommateRow[]).map(fromManualRoommateRow);
+            }
+        } catch {
+            /* fall back to local cache if migration hasn't been run yet */
+        }
+    }
+    const owner = student.id.trim().toLowerCase();
+    return readLocalRoommates().filter((r) => r.ownerStudentId.trim().toLowerCase() === owner);
+}
+
+export async function saveManualRoommate(r: ManualRoommate): Promise<ManualRoommate> {
+    const clean: ManualRoommate = {
+        ...r,
+        ownerStudentId: r.ownerStudentId.trim().toLowerCase(),
+        name: r.name.trim(),
+        tower: r.tower.trim(),
+        room: r.room.trim(),
+        bed: r.bed.trim(),
+        phone: r.phone.trim(),
+        course: r.course.trim(),
+    };
+    if (isSupabaseConfigured) {
+        try {
+            const sb = getSupabaseClient();
+            const { data, error } = await sb
+                .from('manual_roommates')
+                .upsert(
+                    {
+                        id: clean.id,
+                        owner_student_id: clean.ownerStudentId,
+                        tower: clean.tower,
+                        room: clean.room,
+                        name: clean.name,
+                        bed: clean.bed,
+                        phone: clean.phone,
+                        course: clean.course,
+                        added_by: clean.addedBy,
+                    },
+                    { onConflict: 'id' }
+                )
+                .select('*')
+                .single();
+            if (!error && data) {
+                return fromManualRoommateRow(data as ManualRoommateRow);
+            }
+        } catch {
+            /* fallback below */
+        }
+    }
+    const next = [...readLocalRoommates().filter((x) => x.id !== clean.id), clean];
+    writeLocalRoommates(next);
+    return clean;
+}
+
+export async function deleteManualRoommate(id: string, ownerStudentId?: string): Promise<void> {
+    if (isSupabaseConfigured) {
+        try {
+            const sb = getSupabaseClient();
+            await sb.from('manual_roommates').delete().eq('id', id);
+        } catch {
+            /* fallback below */
+        }
+    }
+    const next = readLocalRoommates().filter((x) => {
+        if (x.id !== id) return true;
+        if (ownerStudentId && x.ownerStudentId.trim().toLowerCase() !== ownerStudentId.trim().toLowerCase()) return true;
+        return false;
+    });
+    writeLocalRoommates(next);
+}
+
+// ---- Notices (admin posts & deletes; ZERO demo notices by default) ----
+
+const LOCAL_NOTICES_KEY = 'hostel-notices-local';
+
+type NoticeRow = {
+    id: string;
+    title: string;
+    body: string;
+    category: NoticeCategory;
+    pinned?: boolean;
+    created_at: string;
+};
+
+function fromNoticeRow(r: NoticeRow): Notice {
+    return {
+        id: r.id,
+        title: r.title || '',
+        body: r.body || '',
+        category: r.category || 'General',
+        pinned: Boolean(r.pinned),
+        createdAt: r.created_at || new Date().toISOString(),
+    };
+}
+
+function readLocalNotices(): Notice[] {
+    try {
+        const raw = window.localStorage.getItem(LOCAL_NOTICES_KEY);
+        return raw ? (JSON.parse(raw) as Notice[]) : [];
+    } catch {
+        return [];
+    }
+}
+
+function writeLocalNotices(list: Notice[]): void {
+    try {
+        window.localStorage.setItem(LOCAL_NOTICES_KEY, JSON.stringify(list));
+    } catch {
+        /* ignore */
+    }
+}
+
+export async function loadNotices(): Promise<Notice[]> {
+    if (isSupabaseConfigured) {
+        try {
+            const sb = getSupabaseClient();
+            const { data, error } = await sb
+                .from('notices')
+                .select('*')
+                .order('created_at', { ascending: false });
+            if (!error && data) {
+                return (data as NoticeRow[]).map(fromNoticeRow);
+            }
+        } catch {
+            /* return empty/local cache gracefully if notices table hasn't been created yet */
+        }
+    }
+    return readLocalNotices();
+}
+
+export async function adminSaveNotice(n: Notice): Promise<Notice> {
+    if (isSupabaseConfigured) {
+        try {
+            const sb = getSupabaseClient();
+            const token = getAdminToken();
+            const { data, error } = await sb.rpc('admin_save_notice', {
+                p_admin_token: token,
+                p_notice: n,
+            });
+            if (!error && data) {
+                return fromNoticeRow(data as NoticeRow);
+            }
+            if (error && error.code !== 'PGRST202' && error.code !== '42P01') {
+                throwIfError(error);
+            }
+        } catch (err) {
+            if (err instanceof Error && !/PGRST202|42P01|schema cache/i.test(err.message)) {
+                throw err;
+            }
+        }
+    }
+    const next = [n, ...readLocalNotices().filter((x) => x.id !== n.id)];
+    writeLocalNotices(next);
+    return n;
+}
+
+export async function adminDeleteNotice(noticeId: string): Promise<void> {
+    if (isSupabaseConfigured) {
+        try {
+            const sb = getSupabaseClient();
+            const token = getAdminToken();
+            const { error } = await sb.rpc('admin_delete_notice', {
+                p_admin_token: token,
+                p_notice_id: noticeId,
+            });
+            if (error && error.code !== 'PGRST202' && error.code !== '42P01') {
+                throwIfError(error);
+            }
+        } catch (err) {
+            if (err instanceof Error && !/PGRST202|42P01|schema cache/i.test(err.message)) {
+                throw err;
+            }
+        }
+    }
+    writeLocalNotices(readLocalNotices().filter((x) => x.id !== noticeId));
+}
+
+// ---- SOS Emergency Alerts ----
+
+export async function saveSosAlert(a: SosAlert): Promise<void> {
+    if (!isSupabaseConfigured) return;
+    const sb = getSupabaseClient();
+    const { error } = await sb.from('sos_alerts').insert({
+        id: a.id,
+        student_id: a.studentId,
+        student_name: a.studentName,
+        tower: a.tower || '',
+        room: a.room || '',
+        bed: a.bed || '',
+        phone: a.phone || '',
+        location_text: a.locationText || '',
+        created_at: a.createdAt,
+    });
+    if (error && error.code !== 'PGRST205' && error.code !== '42P01') {
+        throwIfError(error);
     }
 }
 

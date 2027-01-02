@@ -12,8 +12,11 @@
     "@capacitor/android": "^9.2.0",
     "@capacitor/cli": "^8.7.1",
     "@capacitor/core": "^9.2.0",
+    "@capacitor/filesystem": "^8.1.7",
     "@capacitor/ios": "^9.2.0",
+    "@capacitor/share": "^8.0.4",
     "@supabase/supabase-js": "^2.120.1",
+    "jspdf": "^4.2.1",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
   },

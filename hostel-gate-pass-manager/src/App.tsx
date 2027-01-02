@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AppConfig, Complaint, GatePass, Student, VisitorPass } from './types';
+import { AppConfig, Complaint, ComplaintCategory, GatePass, Notice, PaymentTxn, Student, VisitorPass } from './types';
 import {
     adminSignOut,
     errorMessage,
     hasAdminSession,
     loadAppConfig,
     loadComplaints,
+    loadNotices,
     loadPasses,
     loadSessionStudentId,
     loadStudentById,
@@ -31,6 +32,12 @@ import { VisitorPassForm } from './components/VisitorPassForm';
 import { PassDetail } from './components/PassDetail';
 import { Profile } from './components/Profile';
 import { Payments } from './components/Payments';
+import { PaymentReceipt } from './components/PaymentReceipt';
+import { QuickActions, QuickActionId } from './components/QuickActions';
+import { RoomDetails } from './components/RoomDetails';
+import { Notices } from './components/Notices';
+import { SupportOffice } from './components/SupportOffice';
+import { EmergencySos } from './components/EmergencySos';
 import { Laundry } from './components/Laundry';
 import { Legal } from './components/Legal';
 import { Settings } from './components/Settings';
@@ -41,13 +48,19 @@ import { UpdateModal } from './components/UpdateModal';
 type Screen =
     | { name: 'tab' }
     | { name: 'new' }
-    | { name: 'newComplaint' }
+    | { name: 'newComplaint'; initialCategory?: ComplaintCategory }
     | { name: 'newVisitor' }
     | { name: 'detail'; id: string }
     | { name: 'laundry' }
     | { name: 'settings' }
     | { name: 'legal' }
-    | { name: 'messMenu' };
+    | { name: 'messMenu' }
+    | { name: 'quickActions' }
+    | { name: 'roomDetails' }
+    | { name: 'notices' }
+    | { name: 'support' }
+    | { name: 'emergency' }
+    | { name: 'receipt'; txn: PaymentTxn };
 
 type AuthView = 'signIn' | 'adminLogin' | 'admin';
 
@@ -61,6 +74,7 @@ const App = () => {
     const [passes, setPasses] = useState<GatePass[]>([]);
     const [complaints, setComplaints] = useState<Complaint[]>([]);
     const [visitorPasses, setVisitorPasses] = useState<VisitorPass[]>([]);
+    const [notices, setNotices] = useState<Notice[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
@@ -73,16 +87,18 @@ const App = () => {
         }
         try {
             const sessionId = loadSessionStudentId();
-            const [p, c, v, freshStudent, cfg] = await Promise.all([
+            const [p, c, v, freshStudent, cfg, n] = await Promise.all([
                 loadPasses(),
                 loadComplaints(),
                 loadVisitorPasses(),
                 sessionId ? loadStudentById(sessionId).catch(() => null) : Promise.resolve(null),
                 loadAppConfig(),
+                loadNotices(),
             ]);
             setPasses(p);
             setComplaints(c);
             setVisitorPasses(v);
+            setNotices(n);
             if (freshStudent) setStudent(freshStudent);
             if (cfg) setAppConfig(cfg);
         } catch (e) {
@@ -107,7 +123,7 @@ const App = () => {
             setBootstrapped(true);
             await refresh();
         })();
-        return subscribeToTables('student-app-sync', ['gate_passes', 'complaints', 'visitor_passes', 'students', 'app_config'], () => {
+        return subscribeToTables('student-app-sync', ['gate_passes', 'complaints', 'visitor_passes', 'students', 'app_config', 'notices', 'manual_roommates'], () => {
             void refresh(true);
         });
     }, [refresh]);
@@ -249,6 +265,7 @@ const App = () => {
         body = (
             <NewComplaint
                 student={student}
+                initialCategory={screen.initialCategory}
                 onBack={() => setScreen({ name: 'tab' })}
                 onSubmit={async (c) => {
                     await persistComplaint(c);
@@ -281,16 +298,44 @@ const App = () => {
         body = <Settings student={student} onBack={() => setScreen({ name: 'tab' })} onUpdateStudent={updateStudent} />;
     } else if (screen.name === 'messMenu') {
         body = <MessMenu onBack={() => setScreen({ name: 'tab' })} initialDayIndex={new Date().getDay()} />;
+    } else if (screen.name === 'roomDetails') {
+        body = <RoomDetails student={student} onBack={() => setScreen({ name: 'tab' })} />;
+    } else if (screen.name === 'notices') {
+        body = <Notices notices={notices} onBack={() => setScreen({ name: 'tab' })} />;
+    } else if (screen.name === 'support') {
+        body = <SupportOffice onBack={() => setScreen({ name: 'tab' })} />;
+    } else if (screen.name === 'emergency') {
+        body = <EmergencySos student={student} onBack={() => setScreen({ name: 'tab' })} />;
+    } else if (screen.name === 'receipt') {
+        body = <PaymentReceipt txn={screen.txn} student={student} onBack={() => setScreen({ name: 'tab' })} />;
+    } else if (screen.name === 'quickActions') {
+        const handleQuickAction = (id: QuickActionId) => {
+            if (id === 'complaint') goRequestsTab('complaints');
+            else if (id === 'messMenu') setScreen({ name: 'messMenu' });
+            else if (id === 'payments') goTab('payments');
+            else if (id === 'gatePass') goRequestsTab('gatepass');
+            else if (id === 'roomDetails') setScreen({ name: 'roomDetails' });
+            else if (id === 'notices') setScreen({ name: 'notices' });
+            else if (id === 'visitor') goRequestsTab('visitors');
+            else if (id === 'housekeeping') setScreen({ name: 'newComplaint', initialCategory: 'Housekeeping' });
+            else if (id === 'support') setScreen({ name: 'support' });
+            else if (id === 'emergency') setScreen({ name: 'emergency' });
+        };
+        body = <QuickActions onBack={() => setScreen({ name: 'tab' })} onSelect={handleQuickAction} />;
     } else if (nav === 'home') {
         body = (
             <Home
                 student={student}
                 passes={mine}
+                notices={notices}
                 onGatePass={() => goRequestsTab('gatepass')}
                 onComplaint={() => goRequestsTab('complaints')}
                 onVisitor={() => goRequestsTab('visitors')}
                 onLaundry={() => setScreen({ name: 'laundry' })}
                 onViewMenu={() => setScreen({ name: 'messMenu' })}
+                onViewRoomDetails={() => setScreen({ name: 'roomDetails' })}
+                onSeeAllActions={() => setScreen({ name: 'quickActions' })}
+                onOpenNotices={() => setScreen({ name: 'notices' })}
             />
         );
     } else if (nav === 'book') {
@@ -310,7 +355,7 @@ const App = () => {
             />
         );
     } else if (nav === 'payments') {
-        body = <Payments student={student} />;
+        body = <Payments student={student} onOpenReceipt={(txn) => setScreen({ name: 'receipt', txn })} />;
     } else {
         body = (
             <Profile

@@ -5,6 +5,7 @@ import { IconBack, IconBolt, IconBroom, IconDroplet, IconLock, IconWifi, IconWre
 
 type Props = {
     student: Student;
+    initialCategory?: ComplaintCategory;
     onBack: () => void;
     onSubmit: (c: Complaint) => Promise<void>;
 };
@@ -22,8 +23,8 @@ function makeRef(): string {
     return `REQ-${Date.now().toString(36).toUpperCase().slice(-6)}`;
 }
 
-export const NewComplaint = ({ student, onBack, onSubmit }: Props) => {
-    const [category, setCategory] = useState<ComplaintCategory>('Housekeeping');
+export const NewComplaint = ({ student, initialCategory = 'Housekeeping', onBack, onSubmit }: Props) => {
+    const [category, setCategory] = useState<ComplaintCategory>(initialCategory);
     const [description, setDescription] = useState('');
     const [err, setErr] = useState('');
     const [busy, setBusy] = useState(false);

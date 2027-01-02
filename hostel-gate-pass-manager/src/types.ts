@@ -26,6 +26,47 @@ export type Student = {
     moveOutDate: string;
     photoDataUrl: string;
     autoApprove?: boolean;
+    sharingTier?: string;
+    wardenName?: string;
+    wardenPhone?: string;
+};
+
+export type SharingTier = 'Two Tier' | 'Three Tier' | 'Four Tier';
+
+export type ManualRoommate = {
+    id: string;
+    ownerStudentId: string;
+    tower: string;
+    room: string;
+    name: string;
+    bed: string;
+    phone: string;
+    course: string;
+    addedBy: 'admin' | 'student';
+    createdAt?: string;
+};
+
+export type NoticeCategory = 'General' | 'Urgent' | 'Maintenance' | 'Event' | 'Mess';
+
+export type Notice = {
+    id: string;
+    title: string;
+    body: string;
+    category: NoticeCategory;
+    pinned?: boolean;
+    createdAt: string;
+};
+
+export type SosAlert = {
+    id: string;
+    studentId: string;
+    studentName: string;
+    tower: string;
+    room: string;
+    bed: string;
+    phone: string;
+    locationText?: string;
+    createdAt: string;
 };
 
 export type PassStatus = 'Pending' | 'Approved' | 'Rejected' | 'Cancelled';

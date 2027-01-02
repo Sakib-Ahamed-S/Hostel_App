@@ -10,6 +10,7 @@ body {
     padding: 0;
     width: 100%;
     min-height: 100%;
+    font-size: 14px;
     background: #e9eaf2;
     -webkit-text-size-adjust: 100%;
     -webkit-font-smoothing: antialiased;
@@ -29,6 +30,15 @@ body {
     overflow-x: clip;
 }
 
+.app-chips {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.app-chips::-webkit-scrollbar {
+    display: none;
+}
+
 button,
 input,
 select,
@@ -37,22 +47,24 @@ textarea {
     max-width: 100%;
 }
 
-/* Keep form inputs >= 16px so iOS Safari never auto-zooms on focus */
-input,
-select,
-textarea {
-    font-size: 16px;
+/* Keep form inputs >= 16px on iOS touch devices so Safari never auto-zooms on focus */
+@supports (-webkit-touch-callout: none) {
+    input,
+    select,
+    textarea {
+        font-size: 16px;
+    }
 }
 
 /* Full-bleed app chrome on all Android & iPhone displays */
 @media (max-width: 520px) {
     html,
     body {
-        background: #f5f6fb;
+        background: #f6f7fa;
     }
 
     .app-shell {
-        background: #f5f6fb !important;
+        background: #f6f7fa !important;
     }
 
     .app-phone {
@@ -64,7 +76,7 @@ textarea {
     }
 
     .app-fab {
-        right: max(16px, env(safe-area-inset-right, 0px)) !important;
+        right: max(14px, env(safe-area-inset-right, 0px)) !important;
     }
 }
 

@@ -1,8 +1,9 @@
 import React, { useRef, useState } from 'react';
-import { downloadFile } from '../utils/downloadFile';
 import { readPhotoAsDataUrl } from '../utils/readPhoto';
+import { AGREEMENT_SECTIONS, downloadAgreementPdf } from '../utils/pdfShare';
+import { APP_VERSION_NAME } from '../appVersion';
 import { Student } from '../types';
-import { C, S, formatBed, formatTower } from '../theme';
+import { C, S, formatBed, formatTower, longDate } from '../theme';
 import { saveSimpleRequest } from '../store';
 import { IconCamera, IconCard, IconChevronRight, IconClose, IconDocument, IconDoor, IconEdit, IconGear, IconImagePlus, IconLogOut, IconShield, IconUser, IconWash } from './Icons';
 
@@ -121,6 +122,8 @@ export const Profile = ({ student, onSignOut, onUpdateStudent, onOpenPayments, o
     const [form, setForm] = useState(student);
     const [busy, setBusy] = useState(false);
     const [kycOpen, setKycOpen] = useState<null | 'aadhaar' | 'studentId' | 'photo' | 'medical'>(null);
+    const [agreementOpen, setAgreementOpen] = useState(false);
+    const [agreementBusy, setAgreementBusy] = useState(false);
     const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
     const [photoBusy, setPhotoBusy] = useState(false);
     const [photoError, setPhotoError] = useState('');
@@ -194,19 +197,16 @@ export const Profile = ({ student, onSignOut, onUpdateStudent, onOpenPayments, o
     };
 
     const downloadAgreement = () => {
-        const text = [
-            'Hostel Residence Agreement Summary',
-            '',
-            `Student: ${student.name}`,
-            `USN: ${student.usn || '-'}`,
-            `Course: ${student.course || '-'}`,
-            `Stay: ${formatTower(student.tower)} / Room ${student.room} / ${formatBed(student.bed)}`,
-            `Agreement period: ${student.agreementStart || '-'} to ${student.agreementEnd || '-'}`,
-            `Move-in date: ${student.moveInDate || '-'}`,
-            '',
-            'This is a summary generated from your profile. For the signed agreement, contact the hostel office.',
-        ].join('\n');
-        downloadFile('hostel-agreement-summary.txt', new Blob([text], { type: 'text/plain' }));
+        setAgreementOpen(true);
+    };
+
+    const handleDownloadAgreementPdf = async () => {
+        setAgreementBusy(true);
+        try {
+            await downloadAgreementPdf(student);
+        } finally {
+            setAgreementBusy(false);
+        }
     };
 
     const initials = (student.name || student.username).split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase();
@@ -356,8 +356,8 @@ export const Profile = ({ student, onSignOut, onUpdateStudent, onOpenPayments, o
                     <div style={{ display: 'grid', gap: 10 }}>
                         <Field label="Tower / Room / Bed" value={`${formatTower(student.tower) || '-'} / Room ${student.room || '-'} / ${formatBed(student.bed) || '-'}`} />
                         <Field label="Agreement period" value={student.agreementStart && student.agreementEnd ? `${student.agreementStart} to ${student.agreementEnd}` : '-'} />
-                        <Field label="Move-in date" value={student.moveInDate} />
-                        <Field label="Move-out date" value={student.moveOutDate} />
+                        <Field label="Move-in date" value={longDate(student.moveInDate)} />
+                        <Field label="Move-out date" value={longDate(student.moveOutDate)} />
                     </div>
                 </section>
 
@@ -380,7 +380,7 @@ export const Profile = ({ student, onSignOut, onUpdateStudent, onOpenPayments, o
                 <button style={{ ...S.btn, background: C.red }} onClick={onSignOut}>
                     Log out
                 </button>
-                <p style={{ textAlign: 'center', color: C.muted, fontSize: 13, margin: '4px 0 8px' }}>Version 1.0.0</p>
+                <p style={{ textAlign: 'center', color: C.muted, fontSize: 12, margin: '4px 0 8px' }}>Version {APP_VERSION_NAME}</p>
             </div>
 
             {kycOpen === 'aadhaar' && (
@@ -495,6 +495,38 @@ export const Profile = ({ student, onSignOut, onUpdateStudent, onOpenPayments, o
                             style={{ background: 'none', border: 'none', color: C.muted, fontWeight: 600, fontSize: 14, padding: '8px', cursor: 'pointer', fontFamily: 'inherit' }}
                         >
                             Cancel
+                        </button>
+                    </div>
+                </ModalShell>
+            )}
+
+            {agreementOpen && (
+                <ModalShell onClose={() => setAgreementOpen(false)}>
+                    <ModalHeader bg={C.orangeTint} icon={<IconDocument size={22} color={C.orangeBtn} />} title="Hostel Agreement" onClose={() => setAgreementOpen(false)} />
+                    <div style={{ marginTop: 12, padding: '10px 12px', background: C.bg, borderRadius: 12, border: `1px solid ${C.line}`, fontSize: 12, display: 'grid', gap: 4 }}>
+                        <div><b>{student.name || student.username}</b> ({student.usn || '-'})</div>
+                        <div style={{ color: C.muted }}>
+                            {formatTower(student.tower) || '-'} &bull; Room {student.room || '-'} &bull; {formatBed(student.bed) || '-'}
+                        </div>
+                        <div style={{ color: C.muted }}>
+                            Period: {student.agreementStart && student.agreementEnd ? `${longDate(student.agreementStart)} to ${longDate(student.agreementEnd)}` : student.moveInDate && student.moveOutDate ? `${longDate(student.moveInDate)} to ${longDate(student.moveOutDate)}` : 'Academic Year'}
+                        </div>
+                    </div>
+                    <div style={{ marginTop: 14, display: 'grid', gap: 12, maxHeight: '42vh', overflowY: 'auto', paddingRight: 4 }}>
+                        {AGREEMENT_SECTIONS.map((sec) => (
+                            <div key={sec.title}>
+                                <div style={{ fontWeight: 700, fontSize: 12.5, color: C.orange, marginBottom: 4 }}>{sec.title}</div>
+                                <ul style={{ margin: 0, paddingLeft: 16, display: 'grid', gap: 4, fontSize: 12, color: '#374151', lineHeight: 1.45 }}>
+                                    {sec.points.map((pt, i) => (
+                                        <li key={i}>{pt}</li>
+                                    ))}
+                                </ul>
+                            </div>
+                        ))}
+                    </div>
+                    <div style={{ marginTop: 16, display: 'grid', gap: 8 }}>
+                        <button style={{ ...S.btn, opacity: agreementBusy ? 0.65 : 1 }} disabled={agreementBusy} onClick={() => void handleDownloadAgreementPdf()}>
+                            {agreementBusy ? 'Preparing PDF...' : 'Download Agreement (PDF)'}
                         </button>
                     </div>
                 </ModalShell>

@@ -1,18 +1,31 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { GatePass, PassStatus, PaymentCategory, PaymentStatus, PaymentTxn, Student } from '../types';
-import { C, S, formatBed, formatTower, toLocalInput } from '../theme';
+import { GatePass, ManualRoommate, Notice, NoticeCategory, PassStatus, PaymentCategory, PaymentStatus, PaymentTxn, Student } from '../types';
+import { C, S, formatBed, formatTower, logStamp, shortDate, toLocalInput } from '../theme';
 import {
+    defaultSharingTierForTower,
+    findWardenPhone,
+    HOSTEL_WARDENS,
+    resolveSharingTier,
+    sharingOptionsForTower,
+} from '../data/hostelContacts';
+import {
+    adminDeleteNotice,
     adminDeletePass,
     adminDeleteStudent,
     adminSaveAppConfig,
+    adminSaveNotice,
     adminSaveStudent,
     adminSetStudentAutoApprove,
     adminUpdatePassStatus,
+    deleteManualRoommate,
     errorMessage,
     loadAppConfig,
+    loadManualRoommates,
+    loadNotices,
     loadPasses,
     loadPayments,
     loadStudents,
+    saveManualRoommate,
     savePaymentTxn,
     saveStudentRecord,
     subscribeToTables,
@@ -20,15 +33,16 @@ import {
 } from '../store';
 import { APP_VERSION_CODE, APP_VERSION_NAME } from '../appVersion';
 import { readPhotoAsDataUrl } from '../utils/readPhoto';
-import { IconBack, IconCamera, IconCard, IconImagePlus, IconUser, IconUtensils } from './Icons';
+import { IconBack, IconCamera, IconCard, IconImagePlus, IconTrash, IconUser, IconUtensils } from './Icons';
 import { StatusPill } from './Requests';
 
 type Props = { onBack: () => void; onSignOut: () => void };
-type AdminTab = 'passes' | 'students' | 'fees' | 'updates';
+type AdminTab = 'passes' | 'students' | 'fees' | 'notices' | 'updates';
 type PassFilter = 'All' | PassStatus;
 
-const emptyForm = { name: '', tower: '', room: '', bed: '', phone: '', usn: '', course: '', username: '', password: '' };
+const emptyForm = { name: '', tower: '', room: '', bed: '', phone: '', usn: '', course: '', moveInDate: '', moveOutDate: '', sharingTier: '', wardenName: '', username: '', password: '' };
 const emptyFeeForm = { studentId: '', category: 'Hostel Fee' as PaymentCategory, label: 'Hostel Fee Payment', amount: '', status: 'Confirmed' as PaymentStatus, date: new Date().toISOString().slice(0, 10) };
+const emptyNoticeForm = { title: '', body: '', category: 'General' as NoticeCategory, pinned: false };
 const emptyUpdateForm = {
     minVersionCode: '1',
     latestVersionCode: String(APP_VERSION_CODE),
@@ -48,12 +62,20 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
     const [newAutoApprove, setNewAutoApprove] = useState(false);
     const [studentPhoto, setStudentPhoto] = useState('');
     const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
+    const [editRoommates, setEditRoommates] = useState<ManualRoommate[]>([]);
+    const [rmForm, setRmForm] = useState({ name: '', bed: '', phone: '', course: '' });
+    const [rmBusy, setRmBusy] = useState(false);
     const studentPhotoRef = useRef<HTMLInputElement>(null);
     const studentCameraRef = useRef<HTMLInputElement>(null);
     const [busyStudentId, setBusyStudentId] = useState<string | null>(null);
     const [studentErr, setStudentErr] = useState('');
     const [studentNotice, setStudentNotice] = useState('');
     const [payments, setPayments] = useState<PaymentTxn[]>([]);
+    const [notices, setNotices] = useState<Notice[]>([]);
+    const [noticeForm, setNoticeForm] = useState(emptyNoticeForm);
+    const [savingNotice, setSavingNotice] = useState(false);
+    const [noticeErr, setNoticeErr] = useState('');
+    const [noticeMsg, setNoticeMsg] = useState('');
     const [updateForm, setUpdateForm] = useState(emptyUpdateForm);
     const [savingUpdate, setSavingUpdate] = useState(false);
     const [updateErr, setUpdateErr] = useState('');
@@ -77,10 +99,11 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
             setError('');
         }
         try {
-            const [p, s, pay, cfg] = await Promise.all([loadPasses(), loadStudents(), loadPayments(), loadAppConfig()]);
+            const [p, s, pay, cfg, n] = await Promise.all([loadPasses(), loadStudents(), loadPayments(), loadAppConfig(), loadNotices()]);
             setPasses(p);
             setStudents(s.sort((a, b) => a.name.localeCompare(b.name)));
             setPayments(pay);
+            setNotices(n);
             if (cfg && !silent) {
                 setUpdateForm({
                     minVersionCode: String(cfg.minVersionCode),
@@ -99,7 +122,7 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
 
     useEffect(() => {
         refresh();
-        return subscribeToTables('admin-panel-sync', ['gate_passes', 'students', 'payments', 'app_config'], () => {
+        return subscribeToTables('admin-panel-sync', ['gate_passes', 'students', 'payments', 'app_config', 'notices', 'manual_roommates'], () => {
             void refresh(true);
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -180,11 +203,17 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
             phone: s.phone || '',
             usn: s.usn || '',
             course: s.course || '',
+            moveInDate: s.moveInDate || '',
+            moveOutDate: s.moveOutDate || '',
+            sharingTier: s.sharingTier || defaultSharingTierForTower(s.tower),
+            wardenName: s.wardenName || '',
             username: s.username || '',
             password: '',
         });
         setNewAutoApprove(Boolean(s.autoApprove));
         setStudentPhoto(s.photoDataUrl || '');
+        setRmForm({ name: '', bed: '', phone: '', course: '' });
+        void loadManualRoommates(s).then(setEditRoommates).catch(() => setEditRoommates([]));
         setFormErr('');
         setNotice('');
         setStudentErr('');
@@ -197,8 +226,79 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
         setForm(emptyForm);
         setNewAutoApprove(false);
         setStudentPhoto('');
+        setEditRoommates([]);
+        setRmForm({ name: '', bed: '', phone: '', course: '' });
         setFormErr('');
         setNotice('');
+    };
+
+    const addAdminRoommate = async () => {
+        if (!editingStudentId || !rmForm.name.trim()) return;
+        const owner = students.find((x) => x.id === editingStudentId);
+        if (!owner) return;
+        setRmBusy(true);
+        try {
+            const saved = await saveManualRoommate({
+                id: `rm-${Date.now()}`,
+                ownerStudentId: owner.id,
+                tower: form.tower.trim() || owner.tower,
+                room: form.room.trim() || owner.room,
+                name: rmForm.name.trim(),
+                bed: rmForm.bed.trim(),
+                phone: rmForm.phone.trim(),
+                course: rmForm.course.trim(),
+                addedBy: 'admin',
+            });
+            setEditRoommates((prev) => [...prev, saved]);
+            setRmForm({ name: '', bed: '', phone: '', course: '' });
+        } finally {
+            setRmBusy(false);
+        }
+    };
+
+    const removeAdminRoommate = async (id: string) => {
+        await deleteManualRoommate(id, editingStudentId || undefined);
+        setEditRoommates((prev) => prev.filter((x) => x.id !== id));
+    };
+
+    const publishNotice = async () => {
+        setNoticeErr('');
+        setNoticeMsg('');
+        if (!noticeForm.title.trim() || !noticeForm.body.trim()) {
+            setNoticeErr('Please enter both a notice title and message.');
+            return;
+        }
+        setSavingNotice(true);
+        try {
+            const saved = await adminSaveNotice({
+                id: `notice-${Date.now()}`,
+                title: noticeForm.title.trim(),
+                body: noticeForm.body.trim(),
+                category: noticeForm.category,
+                pinned: noticeForm.pinned,
+                createdAt: toLocalInput(new Date()),
+            });
+            setNotices((prev) => [saved, ...prev.filter((x) => x.id !== saved.id)]);
+            setNoticeForm(emptyNoticeForm);
+            setNoticeMsg('Notice published live.');
+        } catch (e) {
+            setNoticeErr(errorMessage(e));
+        } finally {
+            setSavingNotice(false);
+        }
+    };
+
+    const removeNotice = async (id: string, title: string) => {
+        if (!window.confirm(`Delete notice "${title}"?`)) return;
+        setNoticeErr('');
+        setNoticeMsg('');
+        try {
+            await adminDeleteNotice(id);
+            setNotices((prev) => prev.filter((x) => x.id !== id));
+            setNoticeMsg('Notice deleted.');
+        } catch (e) {
+            setNoticeErr(errorMessage(e));
+        }
     };
 
     const submitStudentForm = async () => {
@@ -230,6 +330,8 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
                 }
             }
             const id = existing ? existing.id : nextUsername.toLowerCase();
+            const chosenTier = resolveSharingTier(form.tower.trim(), form.sharingTier);
+            const chosenWarden = form.wardenName.trim();
             const student: Student = {
                 id,
                 username: nextUsername,
@@ -254,10 +356,13 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
                 address: existing?.address || '',
                 agreementStart: existing?.agreementStart || '',
                 agreementEnd: existing?.agreementEnd || '',
-                moveInDate: existing?.moveInDate || '',
-                moveOutDate: existing?.moveOutDate || '',
+                moveInDate: form.moveInDate.trim(),
+                moveOutDate: form.moveOutDate.trim(),
                 photoDataUrl: studentPhoto,
                 autoApprove: newAutoApprove,
+                sharingTier: chosenTier,
+                wardenName: chosenWarden,
+                wardenPhone: findWardenPhone(chosenWarden),
             };
             const saved = await adminSaveStudent(student);
             setStudents((prev) =>
@@ -266,6 +371,7 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
             setForm(emptyForm);
             setNewAutoApprove(false);
             setStudentPhoto('');
+            setEditRoommates([]);
             setEditingStudentId(null);
             if (existing) {
                 setNotice(`Updated student ID for ${saved.name || saved.username} (${formatTower(saved.tower)}, Room ${saved.room}).`);
@@ -451,14 +557,14 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
             </div>
 
             <div style={S.pad}>
-                <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
-                    {(['passes', 'students', 'fees', 'updates'] as AdminTab[]).map((t) => (
+                <div className="app-chips" style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
+                    {(['passes', 'students', 'fees', 'notices', 'updates'] as AdminTab[]).map((t) => (
                         <button
                             key={t}
                             onClick={() => setTab(t)}
-                            style={{ flex: '1 0 auto', border: 'none', borderRadius: 999, padding: '10px 14px', fontSize: 13, fontWeight: 600, fontFamily: 'inherit', cursor: 'pointer', background: tab === t ? C.orangeBtn : C.orangeSoft, color: tab === t ? '#fff' : '#3a2a22', whiteSpace: 'nowrap' }}
+                            style={{ flex: '1 0 auto', border: 'none', borderRadius: 999, padding: '9px 13px', fontSize: 12.5, fontWeight: 600, fontFamily: 'inherit', cursor: 'pointer', background: tab === t ? C.orangeBtn : C.orangeSoft, color: tab === t ? '#fff' : '#3a2a22', whiteSpace: 'nowrap' }}
                         >
-                            {t === 'passes' ? 'Passes' : t === 'students' ? 'Logins' : t === 'fees' ? 'Fees' : 'Updates'}
+                            {t === 'passes' ? 'Passes' : t === 'students' ? 'Logins' : t === 'fees' ? 'Fees' : t === 'notices' ? 'Notices' : 'Updates'}
                         </button>
                     ))}
                 </div>
@@ -683,6 +789,96 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
                             </div>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                                 <div>
+                                    <label style={S.label}>Move-in date</label>
+                                    <input type="date" style={S.input} value={form.moveInDate} onChange={set('moveInDate')} />
+                                </div>
+                                <div>
+                                    <label style={S.label}>Move-out date</label>
+                                    <input type="date" style={S.input} value={form.moveOutDate} onChange={set('moveOutDate')} />
+                                </div>
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                                <div>
+                                    <label style={S.label}>Sharing tier</label>
+                                    <select
+                                        style={S.input}
+                                        value={resolveSharingTier(form.tower, form.sharingTier)}
+                                        onChange={(e) => setForm({ ...form, sharingTier: e.target.value })}
+                                    >
+                                        {sharingOptionsForTower(form.tower).map((tier) => (
+                                            <option key={tier} value={tier}>
+                                                {tier}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <div style={{ fontSize: 10.5, color: C.muted, marginTop: 3 }}>
+                                        T1: 4/3 Tier &bull; T2: 4 Tier &bull; T3: 2 Tier
+                                    </div>
+                                </div>
+                                <div>
+                                    <label style={S.label}>Assigned warden</label>
+                                    <select
+                                        style={S.input}
+                                        value={form.wardenName}
+                                        onChange={(e) => setForm({ ...form, wardenName: e.target.value })}
+                                    >
+                                        <option value="">Select warden...</option>
+                                        {HOSTEL_WARDENS.map((w) => (
+                                            <option key={w.name} value={w.name}>
+                                                {w.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+                            {editingStudentId && (
+                                <div style={{ background: C.bg, border: `1px solid ${C.line}`, borderRadius: 12, padding: 11, display: 'grid', gap: 8 }}>
+                                    <div style={{ fontSize: 12, fontWeight: 700, color: C.ink }}>
+                                        Manual roommates ({editRoommates.length})
+                                    </div>
+                                    <div style={{ fontSize: 11, color: C.muted }}>
+                                        Students sharing the same Tower &amp; Room number sync automatically. Use this only for manual additions.
+                                    </div>
+                                    {editRoommates.map((rm) => (
+                                        <div key={rm.id} style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#fff', border: `1px solid ${C.line}`, borderRadius: 9, padding: '7px 9px' }}>
+                                            <div style={{ flex: 1, minWidth: 0 }}>
+                                                <div style={{ fontWeight: 600, fontSize: 12.5 }}>{rm.name}</div>
+                                                <div style={{ fontSize: 11, color: C.muted }}>
+                                                    {rm.bed ? formatBed(rm.bed) : 'Bed -'}
+                                                    {rm.phone ? ` • ${rm.phone}` : ''}
+                                                    {rm.course ? ` • ${rm.course}` : ''}
+                                                </div>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                aria-label={`Remove ${rm.name}`}
+                                                onClick={() => void removeAdminRoommate(rm.id)}
+                                                style={{ width: 28, height: 28, borderRadius: '50%', border: 'none', background: C.redSoft, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                                            >
+                                                <IconTrash size={13} color={C.red} />
+                                            </button>
+                                        </div>
+                                    ))}
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
+                                        <input style={{ ...S.input, minHeight: 36, fontSize: 12.5 }} value={rmForm.name} onChange={(e) => setRmForm({ ...rmForm, name: e.target.value })} placeholder="Roommate name" />
+                                        <input style={{ ...S.input, minHeight: 36, fontSize: 12.5 }} value={rmForm.bed} onChange={(e) => setRmForm({ ...rmForm, bed: e.target.value })} placeholder="Bed (e.g. Bed B)" />
+                                    </div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
+                                        <input style={{ ...S.input, minHeight: 36, fontSize: 12.5 }} value={rmForm.phone} onChange={(e) => setRmForm({ ...rmForm, phone: e.target.value })} placeholder="Phone" />
+                                        <input style={{ ...S.input, minHeight: 36, fontSize: 12.5 }} value={rmForm.course} onChange={(e) => setRmForm({ ...rmForm, course: e.target.value })} placeholder="Course" />
+                                    </div>
+                                    <button
+                                        type="button"
+                                        disabled={rmBusy || !rmForm.name.trim()}
+                                        onClick={() => void addAdminRoommate()}
+                                        style={{ border: `1.5px solid ${C.orangeBtn}`, background: '#fff', color: C.orangeBtn, borderRadius: 999, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', opacity: rmBusy || !rmForm.name.trim() ? 0.55 : 1 }}
+                                    >
+                                        {rmBusy ? 'Adding...' : '+ Add manual roommate'}
+                                    </button>
+                                </div>
+                            )}
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                                <div>
                                     <label style={S.label}>Username</label>
                                     <input style={S.input} value={form.username} onChange={set('username')} autoCapitalize="none" />
                                 </div>
@@ -754,6 +950,11 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
                                                     {formatTower(s.tower)} &bull; Room {s.room}
                                                     {s.bed ? ` \u2022 ${formatBed(s.bed)}` : ''} &bull; @{s.username}
                                                 </div>
+                                                {(s.moveInDate || s.moveOutDate) && (
+                                                    <div style={{ color: C.muted, fontSize: 11.5, marginTop: 2 }}>
+                                                        Move-in: {s.moveInDate ? shortDate(s.moveInDate) : '—'} &bull; Move-out: {s.moveOutDate ? shortDate(s.moveOutDate) : '—'}
+                                                    </div>
+                                                )}
                                             </div>
                                         </div>
                                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12, paddingTop: 10, borderTop: `1px solid ${C.line}` }}>
@@ -926,6 +1127,119 @@ export const AdminPanel = ({ onBack, onSignOut }: Props) => {
                             )}
                         </section>
                     )}
+                </div>
+            ) : tab === 'notices' ? (
+                <div style={{ ...S.pad, marginTop: 16, display: 'grid', gap: 16 }}>
+                    <section style={{ ...S.card, borderRadius: 20, display: 'grid', gap: 12 }}>
+                        <div>
+                            <h2 style={{ ...S.h2, fontSize: 18, margin: 0 }}>Post a notice</h2>
+                            <p style={{ margin: '4px 0 0', fontSize: 12.5, color: C.muted }}>
+                                Notices appear live in every student&apos;s Home Announcements and Notices screen.
+                            </p>
+                        </div>
+                        <div>
+                            <label style={S.label}>Title</label>
+                            <input
+                                style={S.input}
+                                value={noticeForm.title}
+                                onChange={(e) => setNoticeForm({ ...noticeForm, title: e.target.value })}
+                                placeholder="e.g. Water tank cleaning tomorrow"
+                            />
+                        </div>
+                        <div>
+                            <label style={S.label}>Message</label>
+                            <textarea
+                                style={{ ...S.textarea, minHeight: 86 }}
+                                value={noticeForm.body}
+                                onChange={(e) => setNoticeForm({ ...noticeForm, body: e.target.value })}
+                                placeholder="Write the full announcement details..."
+                            />
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, alignItems: 'end' }}>
+                            <div>
+                                <label style={S.label}>Category</label>
+                                <select
+                                    style={S.input}
+                                    value={noticeForm.category}
+                                    onChange={(e) => setNoticeForm({ ...noticeForm, category: e.target.value as NoticeCategory })}
+                                >
+                                    <option value="General">General</option>
+                                    <option value="Urgent">Urgent</option>
+                                    <option value="Maintenance">Maintenance</option>
+                                    <option value="Event">Event</option>
+                                    <option value="Mess">Mess</option>
+                                </select>
+                            </div>
+                            <label
+                                style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 8,
+                                    minHeight: 42,
+                                    padding: '0 12px',
+                                    borderRadius: 11,
+                                    background: noticeForm.pinned ? C.orangeTint : C.bg,
+                                    border: `1px solid ${noticeForm.pinned ? C.orangeBtn : C.line}`,
+                                    fontSize: 13,
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                }}
+                            >
+                                <input
+                                    type="checkbox"
+                                    checked={noticeForm.pinned}
+                                    onChange={(e) => setNoticeForm({ ...noticeForm, pinned: e.target.checked })}
+                                    style={{ width: 16, height: 16, accentColor: C.orangeBtn }}
+                                />
+                                Pin to top
+                            </label>
+                        </div>
+                        {noticeErr && <div role="alert" style={{ padding: '10px 12px', background: C.redSoft, color: C.red, borderRadius: 12, fontSize: 13 }}>{noticeErr}</div>}
+                        {noticeMsg && <div role="status" style={{ padding: '10px 12px', background: C.greenSoft, color: C.green, borderRadius: 12, fontSize: 13 }}>{noticeMsg}</div>}
+                        <button style={{ ...S.btn, opacity: savingNotice ? 0.6 : 1 }} disabled={savingNotice} onClick={() => void publishNotice()}>
+                            {savingNotice ? 'Publishing...' : 'Publish notice'}
+                        </button>
+                    </section>
+
+                    <section>
+                        <h2 style={{ ...S.h2, fontSize: 17 }}>Published notices ({notices.length})</h2>
+                        {notices.length === 0 ? (
+                            <div style={{ ...S.card, textAlign: 'center', color: C.muted, padding: 26 }}>
+                                No notices posted yet. Students see the default empty notice screen.
+                            </div>
+                        ) : (
+                            <div style={{ display: 'grid', gap: 10 }}>
+                                {notices.map((n) => (
+                                    <div key={n.id} style={{ ...S.card, borderRadius: 16, display: 'grid', gap: 6 }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                                            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                                                <span style={{ background: C.orangeTint, color: C.orangeBtn, fontSize: 10.5, fontWeight: 700, padding: '2px 8px', borderRadius: 999 }}>
+                                                    {n.category}
+                                                </span>
+                                                {n.pinned && (
+                                                    <span style={{ background: C.indigoSoft, color: C.indigo, fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 999 }}>
+                                                        Pinned
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <button
+                                                type="button"
+                                                aria-label={`Delete ${n.title}`}
+                                                onClick={() => void removeNotice(n.id, n.title)}
+                                                style={{ display: 'inline-flex', alignItems: 'center', gap: 4, border: 'none', background: C.redSoft, color: C.red, borderRadius: 999, padding: '4px 10px', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}
+                                            >
+                                                <IconTrash size={12} color={C.red} />
+                                                Delete
+                                            </button>
+                                        </div>
+                                        <div style={{ fontWeight: 700, fontSize: 14 }}>{n.title}</div>
+                                        <div style={{ fontSize: 12.5, color: C.muted, whiteSpace: 'pre-wrap' }}>{n.body}</div>
+                                        <div style={{ fontSize: 10.5, color: '#9ca3af' }}>{logStamp(n.createdAt)}</div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </section>
                 </div>
             ) : (
                 <div style={{ ...S.pad, marginTop: 16, display: 'grid', gap: 16 }}>

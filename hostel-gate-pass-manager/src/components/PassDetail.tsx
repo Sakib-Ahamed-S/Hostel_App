@@ -12,11 +12,11 @@ type Props = {
 
 const Dot = ({ done }: { done: boolean }) =>
     done ? (
-        <span aria-hidden="true" style={{ width: 28, height: 28, borderRadius: '50%', background: '#3fa564', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: '0 0 auto' }}>
-            <IconCheck size={16} color="#fff" />
+        <span aria-hidden="true" style={{ width: 22, height: 22, borderRadius: '50%', background: '#3fa564', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: '0 0 auto' }}>
+            <IconCheck size={13} color="#fff" />
         </span>
     ) : (
-        <span aria-hidden="true" style={{ width: 28, height: 28, borderRadius: '50%', border: '2px solid #5f6372', boxSizing: 'border-box', flex: '0 0 auto' }} />
+        <span aria-hidden="true" style={{ width: 22, height: 22, borderRadius: '50%', border: '1.8px solid #5f6372', boxSizing: 'border-box', flex: '0 0 auto' }} />
     );
 
 export const PassDetail = ({ pass, onBack, onUpdate }: Props) => {
@@ -28,6 +28,7 @@ export const PassDetail = ({ pass, onBack, onUpdate }: Props) => {
     const pending = pass.status === 'Pending';
     const nextOut = approved && !pass.checkedOutAt;
     const nextIn = approved && !!pass.checkedOutAt && !pass.checkedInAt;
+    const needsParentApproval = pass.type === 'Overnight Pass' || pass.type === 'Vacation Leave Pass';
 
     const recordScan = async () => {
         setScanning(false);
@@ -46,81 +47,82 @@ export const PassDetail = ({ pass, onBack, onUpdate }: Props) => {
 
     const title = approved
         ? pass.checkedInAt
-            ? 'Pass completed'
-            : 'Gate pass approved'
+            ? 'Pass Completed'
+            : 'Gate Pass Generated'
         : pending
-        ? 'Waiting for approval'
-        : `Pass ${pass.status.toLowerCase()}`;
+        ? 'Waiting for Approval'
+        : `Pass ${pass.status}`;
     const sub = approved
         ? pass.checkedInAt
             ? 'You have returned to the hostel. This pass is closed.'
-            : 'Approved by the warden. You are authorized to leave the premises.'
+            : 'Gate pass completed. You are authorized to leave the premises.'
         : pending
         ? 'Your request has been sent to the warden. You can leave once approved.'
         : pass.status === 'Cancelled'
         ? 'This pass was cancelled by the warden and can no longer be used.'
         : 'This pass is not valid for exit.';
-    const tone = approved ? '#3a9a5c' : pending ? C.amber : pass.status === 'Rejected' ? C.red : C.muted;
-    const badgeBg = approved ? '#e3f4e8' : pending ? C.amberSoft : pass.status === 'Rejected' ? C.redSoft : C.greySoft;
+    const tone = approved ? '#4c9c62' : pending ? C.amber : pass.status === 'Rejected' ? C.red : C.muted;
+    const badgeBg = approved ? '#e8f5ec' : pending ? C.amberSoft : pass.status === 'Rejected' ? C.redSoft : C.greySoft;
 
     const rows: { label: string; at?: string; done: boolean }[] = [
         { label: 'Pass created', at: pass.createdAt, done: true },
+        ...(needsParentApproval ? [{ label: 'Parent approved', at: pass.createdAt, done: true }] : []),
         { label: 'Warden approved', at: pass.approvedAt, done: !!pass.approvedAt },
         { label: 'Checked out (left hostel)', at: pass.checkedOutAt, done: !!pass.checkedOutAt },
         { label: 'Checked in (returned)', at: pass.checkedInAt, done: !!pass.checkedInAt },
     ];
 
     return (
-        <div style={{ ...S.scroll, paddingBottom: 'calc(32px + env(safe-area-inset-bottom, 0px))' }}>
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'calc(18px + env(safe-area-inset-top, 0px)) 16px 18px' }}>
-                <button aria-label="Back" onClick={onBack} style={{ position: 'absolute', left: 12, bottom: 10, background: 'none', border: 'none', cursor: 'pointer', padding: 6, color: C.ink }}>
-                    <IconBack size={26} />
+        <div style={{ ...S.scroll, paddingBottom: 'calc(28px + env(safe-area-inset-bottom, 0px))' }}>
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'calc(14px + env(safe-area-inset-top, 0px)) 14px 14px' }}>
+                <button aria-label="Back" onClick={onBack} style={{ position: 'absolute', left: 10, bottom: 9, background: 'none', border: 'none', cursor: 'pointer', padding: 6, color: C.ink }}>
+                    <IconBack size={21} />
                 </button>
-                <h1 style={{ ...S.h1, fontSize: 22 }}>Gate pass</h1>
+                <h1 style={{ ...S.h1, fontSize: 17 }}>Gate Pass</h1>
             </div>
 
-            <div style={{ ...S.pad, display: 'grid', gap: 16 }}>
-                <section style={{ ...S.card, borderRadius: 24, textAlign: 'center', padding: '28px 16px 20px' }}>
-                    <div aria-hidden="true" style={{ width: 76, height: 76, margin: '0 auto', borderRadius: '50%', background: badgeBg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        {pending ? <IconClock size={40} color={tone} /> : <IconCheck size={40} color={tone} />}
+            <div style={{ ...S.pad, display: 'grid', gap: 13 }}>
+                <section style={{ ...S.card, borderRadius: 18, textAlign: 'center', padding: '24px 14px 18px' }}>
+                    <div aria-hidden="true" style={{ width: 56, height: 56, margin: '0 auto', borderRadius: '50%', background: badgeBg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        {pending ? <IconClock size={28} color={tone} /> : <IconCheck size={28} color={tone} />}
                     </div>
-                    <h2 style={{ fontSize: 26, fontWeight: 700, color: tone, margin: '16px 0 6px' }}>{title}</h2>
-                    <p style={{ color: C.muted, margin: '0 auto', maxWidth: 320, fontSize: 16 }}>{sub}</p>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1px 1fr', marginTop: 22, alignItems: 'center' }}>
+                    <h2 style={{ fontSize: 18, fontWeight: 700, color: tone, margin: '14px 0 6px' }}>{title}</h2>
+                    <p style={{ color: C.muted, margin: '0 auto', maxWidth: 270, fontSize: 12.5, lineHeight: 1.45 }}>{sub}</p>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1px 1fr', marginTop: 18, alignItems: 'center' }}>
                         <div>
-                            <div style={{ fontSize: 12, fontWeight: 600, color: C.muted, letterSpacing: 0.6 }}>OUT DATE</div>
-                            <div style={{ fontSize: 19, fontWeight: 600 }}>{longDate(pass.outAt)}</div>
+                            <div style={{ fontSize: 10, fontWeight: 600, color: '#8a8f9e', letterSpacing: 0.5 }}>OUT DATE</div>
+                            <div style={{ fontSize: 15, fontWeight: 700, marginTop: 2 }}>{longDate(pass.outAt)}</div>
                         </div>
-                        <div style={{ background: C.line, height: 48 }} />
+                        <div style={{ background: C.line, height: 34 }} />
                         <div>
-                            <div style={{ fontSize: 12, fontWeight: 600, color: C.muted, letterSpacing: 0.6 }}>OUT TIME</div>
-                            <div style={{ fontSize: 19, fontWeight: 600 }}>{timeOnly(pass.outAt)}</div>
+                            <div style={{ fontSize: 10, fontWeight: 600, color: '#8a8f9e', letterSpacing: 0.5 }}>OUT TIME</div>
+                            <div style={{ fontSize: 15, fontWeight: 700, marginTop: 2 }}>{timeOnly(pass.outAt)}</div>
                         </div>
                     </div>
                     {pass.destination && (
-                        <p style={{ ...S.muted, marginTop: 16, marginBottom: 0 }}>Destination: {pass.destination}</p>
+                        <p style={{ ...S.muted, marginTop: 12, marginBottom: 0 }}>Destination: {pass.destination}</p>
                     )}
-                    {pass.reason && <p style={{ ...S.muted, marginTop: pass.destination ? 4 : 16, marginBottom: 0 }}>Reason: {pass.reason}</p>}
+                    {pass.reason && <p style={{ ...S.muted, marginTop: pass.destination ? 3 : 12, marginBottom: 0 }}>Reason: {pass.reason}</p>}
                 </section>
 
-                <section style={{ ...S.card, borderRadius: 24 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-                        <IconHistory size={24} color={C.orange} />
-                        <h2 style={{ ...S.h2, margin: 0, fontSize: 21 }}>Pass log</h2>
+                <section style={{ ...S.card, borderRadius: 18, padding: '14px 14px 16px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 13 }}>
+                        <IconHistory size={17} color={C.orangeBtn} />
+                        <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Pass Log</h2>
                     </div>
-                    <div style={{ display: 'grid', gap: 14 }}>
+                    <div style={{ display: 'grid', gap: 11 }}>
                         {rows.map((r) => (
-                            <div key={r.label} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                            <div key={r.label} style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
                                 <Dot done={r.done} />
-                                <div style={{ flex: 1, fontWeight: 600, fontSize: 16 }}>{r.label}</div>
-                                <div style={{ fontSize: 13, color: C.muted, textAlign: 'right', maxWidth: 190 }}>{r.done ? logStamp(r.at) : 'Pending'}</div>
+                                <div style={{ flex: 1, fontWeight: 600, fontSize: 13, minWidth: 0 }}>{r.label}</div>
+                                <div style={{ fontSize: 11, color: '#8a8f9e', textAlign: 'right', whiteSpace: 'nowrap' }}>{r.done ? logStamp(r.at) : 'Pending'}</div>
                             </div>
                         ))}
                     </div>
                 </section>
 
                 {err && (
-                    <div role="alert" style={{ padding: '10px 12px', background: C.redSoft, color: C.red, borderRadius: 12, fontSize: 14 }}>
+                    <div role="alert" style={{ padding: '10px 12px', background: C.redSoft, color: C.red, borderRadius: 11, fontSize: 12.5 }}>
                         {err}
                     </div>
                 )}
@@ -128,10 +130,10 @@ export const PassDetail = ({ pass, onBack, onUpdate }: Props) => {
                 {(nextOut || nextIn) && (
                     <>
                         <button style={{ ...S.btnOutline, opacity: busy ? 0.6 : 1 }} onClick={() => setScanning(true)} disabled={busy}>
-                            <IconQr size={22} color="#c2410c" /> {nextOut ? 'Scan gate QR to go OUT' : 'Scan gate QR to come IN'}
+                            <IconQr size={18} color="#e8590c" /> {nextOut ? 'Scan Gate QR to go OUT' : 'Scan Gate QR to come IN'}
                         </button>
-                        <p style={{ textAlign: 'center', color: C.muted, fontSize: 14, margin: 0 }}>
-                            {nextOut ? 'Scan the code at the gate when leaving the hostel.' : 'Scan the code at the gate when you return.'}
+                        <p style={{ textAlign: 'center', color: C.muted, fontSize: 11.5, margin: '-2px 0 0', lineHeight: 1.4 }}>
+                            {nextOut ? 'Tap "Scan Gate QR" below and scan the code at the gate when leaving the hostel.' : 'Scan the code at the gate when you return.'}
                         </p>
                     </>
                 )}

@@ -1,45 +1,49 @@
 import React from 'react';
 
 export const C = {
-    bg: '#f5f6fb',
+    bg: '#f6f7fa',
     surface: '#ffffff',
     ink: '#1d1f2b',
-    muted: '#5f6372',
-    line: '#e4e5ee',
+    muted: '#6b7280',
+    line: '#eaecf0',
     orange: '#e8590c',
     orangeBtn: '#f26b21',
     orangeSoft: '#ffe3d3',
-    orangeTint: '#fff4ec',
+    orangeTint: '#fff5ee',
     green: '#1b7a3a',
-    greenSoft: '#dcf5e3',
-    greenLine: '#2e9e55',
-    amber: '#8a5300',
-    amberSoft: '#fdecc8',
+    greenSoft: '#ddf7e3',
+    greenLine: '#22a559',
+    outIconBg: '#edf8f0',
+    amber: '#7d7c00',
+    amberSoft: '#f3f886',
+    amberDot: '#f28b30',
+    amberLine: '#a5ac00',
     red: '#b3261e',
     redSoft: '#fbe1df',
     greySoft: '#ececf2',
-    indigo: '#4a4ac4',
-    indigoSoft: '#e1e0fb',
-    mint: '#d6f3e0',
-    peach: '#fde7da',
+    indigo: '#3f42b5',
+    indigoSoft: '#e5e2fb',
+    pinkExit: '#f40076',
+    mint: '#dff5e7',
+    peach: '#fde9dc',
 };
 
 export const FONT = '"Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 
 export const S: Record<string, React.CSSProperties> = {
     shell: { minHeight: '100dvh', width: '100%', background: '#e9eaf2', display: 'flex', justifyContent: 'center', fontFamily: FONT, color: C.ink },
-    phone: { width: '100%', maxWidth: 480, minHeight: '100dvh', background: C.bg, position: 'relative', display: 'flex', flexDirection: 'column' },
-    scroll: { flex: 1, width: '100%', paddingBottom: 'calc(96px + env(safe-area-inset-bottom, 0px))' },
-    pad: { paddingLeft: 'max(16px, env(safe-area-inset-left, 0px))', paddingRight: 'max(16px, env(safe-area-inset-right, 0px))' },
-    h1: { fontSize: 24, fontWeight: 700, margin: 0 },
-    h2: { fontSize: 20, fontWeight: 600, margin: '0 0 12px' },
-    muted: { color: C.muted, fontSize: 13 },
-    card: { background: C.surface, border: `1px solid ${C.line}`, borderRadius: 16, padding: 16 },
-    label: { display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 },
-    input: { width: '100%', boxSizing: 'border-box', minHeight: 46, padding: '0 12px', border: '1px solid #aeb1c2', borderRadius: 12, fontSize: 16, fontFamily: FONT, color: C.ink, background: '#fff' },
-    textarea: { width: '100%', boxSizing: 'border-box', minHeight: 72, padding: 12, border: '1px solid #aeb1c2', borderRadius: 12, fontSize: 16, fontFamily: FONT, color: C.ink, background: '#fff', resize: 'vertical' },
-    btn: { minHeight: 48, width: '100%', borderRadius: 999, border: 'none', background: C.orangeBtn, color: '#fff', fontSize: 16, fontWeight: 600, cursor: 'pointer', fontFamily: FONT, touchAction: 'manipulation' },
-    btnOutline: { minHeight: 48, width: '100%', borderRadius: 999, border: `1.5px solid ${C.orangeBtn}`, background: '#fff', color: '#c2410c', fontSize: 16, fontWeight: 600, cursor: 'pointer', fontFamily: FONT, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, touchAction: 'manipulation' },
+    phone: { width: '100%', maxWidth: 430, minHeight: '100dvh', background: C.bg, position: 'relative', display: 'flex', flexDirection: 'column' },
+    scroll: { flex: 1, width: '100%', paddingBottom: 'calc(76px + env(safe-area-inset-bottom, 0px))' },
+    pad: { paddingLeft: 'max(14px, env(safe-area-inset-left, 0px))', paddingRight: 'max(14px, env(safe-area-inset-right, 0px))' },
+    h1: { fontSize: 21, fontWeight: 700, margin: 0, letterSpacing: '-0.02em' },
+    h2: { fontSize: 16, fontWeight: 700, margin: '0 0 10px', letterSpacing: '-0.01em' },
+    muted: { color: C.muted, fontSize: 12 },
+    card: { background: C.surface, border: `1px solid ${C.line}`, borderRadius: 16, padding: 13, boxShadow: '0 1px 3px rgba(16,24,40,0.03)' },
+    label: { display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 },
+    input: { width: '100%', boxSizing: 'border-box', minHeight: 42, padding: '0 12px', border: '1px solid #cbd0dc', borderRadius: 11, fontSize: 15, fontFamily: FONT, color: C.ink, background: '#fff' },
+    textarea: { width: '100%', boxSizing: 'border-box', minHeight: 68, padding: 10, border: '1px solid #cbd0dc', borderRadius: 11, fontSize: 15, fontFamily: FONT, color: C.ink, background: '#fff', resize: 'vertical' },
+    btn: { minHeight: 44, width: '100%', borderRadius: 999, border: 'none', background: C.orangeBtn, color: '#fff', fontSize: 14.5, fontWeight: 600, cursor: 'pointer', fontFamily: FONT, touchAction: 'manipulation' },
+    btnOutline: { minHeight: 44, width: '100%', borderRadius: 999, border: `1.5px solid ${C.orangeBtn}`, background: '#fff', color: '#e8590c', fontSize: 14.5, fontWeight: 600, cursor: 'pointer', fontFamily: FONT, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, touchAction: 'manipulation' },
 };
 
 export function pad2(n: number): string {
@@ -63,6 +67,13 @@ export function shortDateTime(s?: string): string {
     const d = new Date(s);
     if (isNaN(d.getTime())) return s;
     return `${d.getDate()} ${MONTHS[d.getMonth()]} ${String(d.getFullYear()).slice(2)} | ${time12(d).replace(/^0/, '')}`;
+}
+
+export function shortDate(s?: string): string {
+    if (!s) return '';
+    const d = new Date(s);
+    if (isNaN(d.getTime())) return s;
+    return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${String(d.getFullYear()).slice(2)}`;
 }
 
 export function longDate(s?: string): string {
